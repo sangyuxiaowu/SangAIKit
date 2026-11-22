@@ -21,6 +21,7 @@ export interface DemoSimulationOptions {
   simulateImageGeneration: boolean;
   simulateTokenUsage: boolean;
   simulateContinuable: boolean;
+  simulateSlowStream?: boolean;
 }
 
 export const DEFAULT_SIMULATION_OPTIONS: Readonly<DemoSimulationOptions> = {
@@ -28,7 +29,8 @@ export const DEFAULT_SIMULATION_OPTIONS: Readonly<DemoSimulationOptions> = {
   simulateMultiTools: false,
   simulateImageGeneration: false,
   simulateTokenUsage: false,
-  simulateContinuable: false
+  simulateContinuable: false,
+  simulateSlowStream: false
 };
 
 export interface DemoAssistantOptions {
@@ -95,13 +97,15 @@ export function useDemoAssistant(
           { type: 'function_call_output', call_id: tool.id, output: tool.result || '' }
         ])
       ]);
+      const slowFactor = simulation?.simulateSlowStream ? 3 : 1;
       const hasCustomSim =
         simulation &&
         (simulation.simulateReasoning ||
           simulation.simulateMultiTools ||
           simulation.simulateImageGeneration ||
           simulation.simulateTokenUsage ||
-          simulation.simulateContinuable);
+          simulation.simulateContinuable ||
+          simulation.simulateSlowStream);
 
       if (!hasCustomSim) {
         const tool: ToolEvent = { id: crypto.randomUUID(), name: 'demo_context', arguments: '{}', status: 'running', startedAt: Date.now() };
@@ -138,7 +142,7 @@ export function useDemoAssistant(
         ];
         for (const chunk of steps) {
           events.signal.throwIfAborted();
-          await new Promise(resolve => setTimeout(resolve, 140));
+          await new Promise(resolve => setTimeout(resolve, 140 * slowFactor));
           events.onReasoning(chunk, reasoningId);
         }
       }
@@ -196,21 +200,21 @@ export function useDemoAssistant(
             startedAt: Date.now()
           };
           emitTool(tool);
-          await new Promise(resolve => setTimeout(resolve, item.duration));
+          await new Promise(resolve => setTimeout(resolve, item.duration * slowFactor));
           events.signal.throwIfAborted();
           emitTool({
             ...tool,
             status: 'success',
-            durationMs: item.duration,
+            durationMs: item.duration * slowFactor,
             result: item.result
           });
         }
       } else {
         const tool: ToolEvent = { id: crypto.randomUUID(), name: 'demo_context', arguments: '{}', status: 'running', startedAt: Date.now() };
         emitTool(tool);
-        await new Promise(resolve => setTimeout(resolve, 280));
+        await new Promise(resolve => setTimeout(resolve, 280 * slowFactor));
         events.signal.throwIfAborted();
-        emitTool({ ...tool, status: 'success', durationMs: 280, result: '{"status":"ready"}' });
+        emitTool({ ...tool, status: 'success', durationMs: 280 * slowFactor, result: '{"status":"ready"}' });
       }
 
       if (simulation.simulateImageGeneration && isToolAllowed('generate_image')) {
@@ -278,7 +282,7 @@ export function useDemoAssistant(
 
       for (let index = 0; index < summaryLines.length; index += 10) {
         events.signal.throwIfAborted();
-        await new Promise(resolve => setTimeout(resolve, 25));
+        await new Promise(resolve => setTimeout(resolve, 25 * slowFactor));
         events.onText(summaryLines.slice(index, index + 10));
       }
 

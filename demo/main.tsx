@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { BookOpen, Bot, CircleHelp, Image as ImageIcon, LayoutDashboard, MessageSquare, Monitor, Moon, Palette, RotateCcw, Sun, Trash2, Wand2 } from 'lucide-react';
+import { BookOpen, Bot, Image as ImageIcon, LayoutDashboard, MessageSquare, Monitor, Moon, Palette, Rocket, RotateCcw, Scissors, Sliders, Sparkles, Sun, Trash2, Wand2 } from 'lucide-react';
 import { AiAssistant, AiSettings, ConfigDecryptionError, EncryptionKeySettings, FontSettings, ImageModelSettings, ModelControls, SkillSettings, TokenUsageBar, DEFAULT_SETTINGS, availableImageModels, createBrowserAiStore, createEndpoint, createImageUpload, createKeyBackupCodec, createModel, createToolRegistry, listAvailableTools, normalizeConfig, normalizeAiFeatures, resolveSelection, selectModel, sessionUsageSummary, sumUsage, updateActiveModel, useFloatingPanel, useResolvedTheme, type AiConfig, type AiFeatures, type AssistantTheme, type ComposerController, type FloatingStore, type InsertGalleryImageInput, type PlaceholderConfig, type PlaceholderItem, type ResponsesRequestSnapshot, type StartSessionOptions } from '../src';
 import { DEMO_FEATURES, forkDemoConversation, loadDemoImage, seedDemoShowcaseSession, useDemoAssistant } from './useDemoAssistant';
 import DemoIntegrationSettings from './DemoIntegrationSettings';
@@ -110,10 +110,29 @@ const DEMO_COMPOSER_QUICK_PROMPTS = [
   { label: '设定一致性核查', text: '请检查当前草稿是否与{{故事介绍}}及{{角色:张三}}的人物动机存在矛盾。' }
 ];
 
+type DemoSectionId = 'workspace' | 'workflow' | 'simulator' | 'appearance' | 'integration' | 'matting' | 'docs';
+
+const DEMO_NAV_SECTIONS: Array<{
+  id: DemoSectionId;
+  shortLabel: string;
+  title: string;
+  eyebrow: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  { id: 'workspace', shortLabel: '工作台', title: '项目画布与请求检查', eyebrow: 'WORKSPACE / CANVAS & INSPECTOR', icon: LayoutDashboard },
+  { id: 'workflow', shortLabel: '会话工具', title: '会话启动、工具与占位符', eyebrow: 'WORKFLOW / SESSION, TOOLS & PLACEHOLDERS', icon: Rocket },
+  { id: 'simulator', shortLabel: '模拟排队', title: '本地模拟与排队发送演练', eyebrow: 'SIMULATOR / STREAMING & MESSAGE QUEUE', icon: Sparkles },
+  { id: 'appearance', shortLabel: '外观浮窗', title: '主题色盘、多语言与浮窗', eyebrow: 'APPEARANCE / THEME, LOCALE & FLOATING PANEL', icon: Palette },
+  { id: 'integration', shortLabel: '接入插槽', title: '功能开关、插槽与画廊联动', eyebrow: 'INTEGRATION / FEATURES, SLOTS & GALLERY', icon: Sliders },
+  { id: 'matting', shortLabel: '本地抠图', title: '色彩抠图与背景去除', eyebrow: 'VISION / LOCAL BACKGROUND REMOVAL', icon: Scissors },
+  { id: 'docs', shortLabel: '帮助文档', title: '接入与开发文档', eyebrow: 'DOCUMENTATION / GUIDES & API', icon: BookOpen }
+];
+
 function Demo() {
   const initialVisual = useRef(initialPaletteState()).current;
-  const [activeView, setActiveView] = useState<'workspace' | 'docs'>('workspace');
+  const [activeSection, setActiveSection] = useState<DemoSectionId>('workspace');
   const [activeDocChapter, setActiveDocChapter] = useState<string>(DOC_CHAPTERS[0]?.id || '01-overview');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<AssistantTheme>(initialVisual.theme);
   const [paletteId, setPaletteId] = useState<PaletteId>(initialVisual.paletteId);
   const [customAccent, setCustomAccent] = useState<string | null>(initialVisual.customAccent);
@@ -293,9 +312,14 @@ function Demo() {
   };
   useEffect(() => { void reloadConfig(); }, []);
 
+  const selectSection = (section: DemoSectionId) => {
+    setActiveSection(section);
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  };
+
   const handleInsertGalleryImage = async (item: InsertGalleryImageInput) => {
     setInsertedAssets(prev => [{ ...item, insertedAt: Date.now() }, ...prev.slice(0, 5)]);
-    setActiveView('workspace');
+    selectSection('workspace');
   };
 
   const assistant = {
@@ -364,6 +388,23 @@ function Demo() {
     await assistant.send('演示最小化状态下的实时工具与文本轮播');
   };
 
+  const handleTriggerQueueDemo = async () => {
+    setOpen(true);
+    floating.setMinimized(false);
+    setHarness(prev =>
+      prev.simulation.simulateSlowStream
+        ? prev
+        : { ...prev, simulation: { ...prev.simulation, simulateSlowStream: true } }
+    );
+    const firstRun = assistant.send('请结合当前工作区画布与设定，梳理第一章的叙事节奏与冲突节点。');
+    window.setTimeout(() => {
+      void assistant.send('补充：第二段请突出{{角色:张三}}发现古镜怀表逆行时的心理特写。');
+      void assistant.send('最后再给出 3 条可以直接用于下一章开头的悬念钩子。');
+      composerRef.current?.focus();
+    }, 60);
+    await firstRun;
+  };
+
   const activeSession = assistant.sessions.find(session => session.id === assistant.activeSessionId);
   const activeSessionTools = useMemo(() => {
     if (activeSession?.enabledTools !== undefined) return activeSession.enabledTools;
@@ -389,66 +430,84 @@ function Demo() {
     }, 30);
   };
 
+  const currentNav = DEMO_NAV_SECTIONS.find(item => item.id === activeSection) ?? DEMO_NAV_SECTIONS[0];
+
+  const commonLabProps = {
+    settings: harness,
+    onChange: setHarness,
+    onReset: () => setHarness(structuredClone(DEFAULT_HARNESS_SETTINGS)),
+    panelOpen: open,
+    onOpenChange: setOpen,
+    minimized: floating.minimized,
+    onMinimizedChange: floating.setMinimized,
+    onApplyWindowPreset: applyWindowPreset,
+    onSeedShowcaseSession: handleSeedShowcase,
+    onTriggerMinimizedTickerDemo: handleTriggerMinimizedTicker,
+    onTriggerQueueDemo: handleTriggerQueueDemo,
+    assistantBusy: assistant.busy,
+    availableTools,
+    activeSessionTools,
+    onStartHostSession: handleStartHostSession,
+    onUpdateSessionTools: handleUpdateSessionTools,
+    placeholderValues,
+    onPlaceholderValuesChange: setPlaceholderValues,
+    placeholdersEnabled: features.placeholders,
+    onInjectComposerExample: handleInjectComposerExample
+  };
+
   return <main className="demo-shell" data-theme={resolvedTheme} data-palette={paletteId} style={themeStyleVars}>
     <aside className="demo-rail" aria-label="主导航">
-      <div className="demo-logo">S</div>
-      <button
-        type="button"
-        className={activeView === 'workspace' ? 'active' : ''}
-        title="工作区与能力实验室"
-        aria-label="工作区"
-        aria-current={activeView === 'workspace' ? 'page' : undefined}
-        onClick={() => setActiveView('workspace')}
-      >
-        <LayoutDashboard size={20} />
-      </button>
-      <button
-        type="button"
-        className={open ? 'active' : ''}
-        title="打开 AI 助手"
-        aria-label="打开 AI 助手"
-        onClick={() => {
-          setOpen(true);
-          floating.setMinimized(false);
-        }}
-      >
-        <MessageSquare size={20} />
-      </button>
-      <button
-        type="button"
-        className={activeView === 'docs' ? 'active' : ''}
-        title="帮助与接入文档 (docs)"
-        aria-label="帮助"
-        aria-current={activeView === 'docs' ? 'page' : undefined}
-        onClick={() => setActiveView('docs')}
-      >
-        <CircleHelp size={20} />
-      </button>
+      <div className="demo-logo" title="SangAIKit">S</div>
+      <nav className="demo-rail-nav" aria-label="功能分区">
+        {DEMO_NAV_SECTIONS.map(item => {
+          const Icon = item.icon;
+          const isActive = activeSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`demo-rail-item ${isActive ? 'active' : ''}`}
+              title={item.title}
+              aria-label={item.shortLabel}
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => selectSection(item.id)}
+            >
+              <Icon size={18} />
+              <span>{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+      <div className="demo-rail-footer">
+        <button
+          type="button"
+          className={`demo-rail-item ${open && !floating.minimized ? 'active' : ''}`}
+          title={open && !floating.minimized ? '隐藏 AI 助手' : '打开 AI 助手'}
+          aria-label="打开 AI 助手"
+          onClick={() => {
+            if (open && !floating.minimized) {
+              setOpen(false);
+            } else {
+              setOpen(true);
+              floating.setMinimized(false);
+            }
+          }}
+        >
+          <MessageSquare size={18} />
+          <span>AI 助手</span>
+        </button>
+      </div>
     </aside>
 
     <div className="demo-workspace">
       <header className="demo-topbar">
         <div className="demo-topbar-left">
           <strong>SangAIKit</strong>
-          <span>/</span>
-          <div className="demo-view-switcher" role=" navigation" aria-label="视图切换">
-            <button
-              type="button"
-              className={`demo-view-tab ${activeView === 'workspace' ? 'active' : ''}`}
-              onClick={() => setActiveView('workspace')}
-            >
-              <LayoutDashboard size={13} />
-              <span>能力演示台</span>
-            </button>
-            <button
-              type="button"
-              className={`demo-view-tab ${activeView === 'docs' ? 'active' : ''}`}
-              onClick={() => setActiveView('docs')}
-            >
-              <BookOpen size={13} />
-              <span>帮助文档 ({DOC_CHAPTERS.length})</span>
-            </button>
-          </div>
+          <span className="demo-topbar-sep">/</span>
+          <span className="demo-topbar-section">{currentNav.title}</span>
+          {activeSection === 'docs' && (
+            <span className="demo-topbar-meta">{DOC_CHAPTERS.length} 章</span>
+          )}
         </div>
 
         <div className="demo-actions">
@@ -473,183 +532,210 @@ function Demo() {
         </div>
       </header>
 
-      <div className="demo-content">
-        {activeView === 'docs' ? (
-          <DemoDocsView
-            activeChapterId={activeDocChapter}
-            onSelectChapter={setActiveDocChapter}
-            onBackToWorkspace={() => setActiveView('workspace')}
-          />
-        ) : (
-          <>
-            <div className="demo-content-heading">
-              <div>
-                <span className="demo-eyebrow">WORKSPACE / INTERACTIVE CAPABILITY SHOWCASE</span>
-                <h1>工作区与组件能力演示台</h1>
-              </div>
-              <div className="demo-heading-right">
-                <span className="demo-live"><i /> {active.model.label} · {resolvedTheme === 'dark' ? '深色模式' : '浅色模式'} · {harness.language === 'en' ? 'EN' : 'ZH'}</span>
-                <button
-                  type="button"
-                  className="demo-reset"
-                  onClick={() => setActiveView('docs')}
-                  title="查看 docs 目录下的分章节帮助文档"
-                >
-                  <BookOpen size={13} /> 查看帮助文档 ({DOC_CHAPTERS.length} 章)
-                </button>
-              </div>
-            </div>
-
-            <section className="demo-theme-studio" aria-label="主题色彩方案">
-              <div className="demo-theme-studio-header">
-                <div className="demo-theme-studio-title">
-                  <div>
-                    <span className="demo-section-kicker">COLOR SYSTEM & PALETTES</span>
-                    <h2>多套色彩切换（含原项目提取配色）</h2>
-                  </div>
+      <div ref={scrollContainerRef} className="demo-scroll">
+        <div className="demo-content">
+          {activeSection === 'docs' ? (
+            <DemoDocsView
+              activeChapterId={activeDocChapter}
+              onSelectChapter={setActiveDocChapter}
+              onBackToWorkspace={() => selectSection('workspace')}
+            />
+          ) : (
+            <>
+              <div className="demo-content-heading">
+                <div>
+                  <span className="demo-eyebrow">{currentNav.eyebrow}</span>
+                  <h1>{currentNav.title}</h1>
                 </div>
-                <div className="demo-theme-studio-meta">
-                  <Palette size={14} />
-                  <span>当前：{activePalette.name}{customAccent ? ` · 自定义 (${customAccent})` : ` · ${activePalette.badge}`}</span>
-                  {(paletteId !== 'default' || customAccent !== null) && (
-                    <button type="button" className="demo-reset" onClick={() => selectPalette('default')} title="恢复默认曜石靛蓝配色">
-                      <RotateCcw size={12} /> 恢复默认配色
-                    </button>
-                  )}
+                <div className="demo-heading-right">
+                  <span className="demo-live"><i /> {active.model.label} · {resolvedTheme === 'dark' ? '深色模式' : '浅色模式'} · {harness.language === 'en' ? 'EN' : 'ZH'}</span>
+                  <button
+                    type="button"
+                    className="demo-reset"
+                    onClick={() => selectSection('docs')}
+                    title="查看 docs 目录下的分章节帮助文档"
+                  >
+                    <BookOpen size={13} /> 帮助文档 ({DOC_CHAPTERS.length})
+                  </button>
                 </div>
               </div>
-              <div className="demo-theme-grid">
-                {THEME_PALETTES.map(preset => {
-                  const isSelected = paletteId === preset.id && !customAccent;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className="demo-theme-card"
-                      aria-pressed={isSelected}
-                      onClick={() => selectPalette(preset.id)}
-                    >
-                      <div className="demo-theme-card-top">
-                        <span className="demo-theme-card-name">
-                          {preset.name}
-                          <span className="demo-theme-card-tag">{preset.badge}</span>
-                        </span>
-                        <span className="demo-theme-swatches" aria-hidden="true">
-                          <i style={{ background: preset.swatches[0] }} />
-                          <i style={{ background: preset.swatches[1] }} />
-                          <i style={{ background: preset.swatches[2] }} />
-                        </span>
-                      </div>
-                      <small>{preset.description}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
 
-            {/* 全量组件能力与 Props 实验室 */}
-            <DemoCapabilityLab
-              settings={harness}
-              onChange={setHarness}
-              onReset={() => setHarness(structuredClone(DEFAULT_HARNESS_SETTINGS))}
-              panelOpen={open}
-              onOpenChange={setOpen}
-              minimized={floating.minimized}
-              onMinimizedChange={floating.setMinimized}
-              onApplyWindowPreset={applyWindowPreset}
-              onSeedShowcaseSession={handleSeedShowcase}
-              onTriggerMinimizedTickerDemo={handleTriggerMinimizedTicker}
-              assistantBusy={assistant.busy}
-              availableTools={availableTools}
-              activeSessionTools={activeSessionTools}
-              onStartHostSession={handleStartHostSession}
-              onUpdateSessionTools={handleUpdateSessionTools}
-              placeholderValues={placeholderValues}
-              onPlaceholderValuesChange={setPlaceholderValues}
-              placeholdersEnabled={features.placeholders}
-              onInjectComposerExample={handleInjectComposerExample}
-            />
+              {activeSection === 'workspace' && (
+                <>
+                  {/* 工作区文档画布（支持接收从 AI 助手图片画廊置入的图片资产） */}
+                  <div className="demo-document">
+                    <div className="demo-document-top">
+                      <span>项目画布 · {harness.contextTitle || '演示工作区'}</span>
+                      <span>{harness.contextMeta || '01 / 03'}</span>
+                    </div>
+                    <h2>从想法开始，全链路协同</h2>
+                    <p>
+                      通过左侧固定功能区切换并实时调试 <code>SangAIKit</code> 的会话启动、工具树、占位符快照、本地模拟与排队发送、主题色盘及插槽扩展。你也可以点击下方按钮一键注入示例对话，或在「历史对话 → 图片画廊」中将 AI 生成图片直接置入此画布。
+                    </p>
+                    <div className="demo-document-quick">
+                      <button
+                        type="button"
+                        className="demo-lab-action-chip"
+                        disabled={assistant.busy}
+                        onClick={() => void handleSeedShowcase()}
+                      >
+                        <Wand2 size={13} />
+                        <span>一键注入含画廊图片的示例对话</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="demo-lab-action-chip"
+                        onClick={() => selectSection('workflow')}
+                      >
+                        <Rocket size={13} />
+                        <span>前往会话工具与占位符</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="demo-lab-action-chip"
+                        onClick={() => selectSection('simulator')}
+                      >
+                        <Sparkles size={13} />
+                        <span>演练生成期间排队发送</span>
+                      </button>
+                    </div>
+                    <div className="demo-rule" />
 
-            {/* 宿主功能开关与轮次限制配置 */}
-            <DemoIntegrationSettings
-              features={features}
-              onFeaturesChange={updateFeatures}
-              maxToolRounds={config.maxToolRounds ?? DEFAULT_SETTINGS.maxToolRounds}
-              maxImageFailures={config.maxImageFailures ?? DEFAULT_SETTINGS.maxImageFailures}
-              onLimitChange={updateLimit}
-              validImageModelCount={availableImageModels(config).length}
-              skillCount={config.skills?.length ?? 0}
-              hostToolNames={hostTools.map(tool => tool.name)}
-              onReset={resetIntegration}
-            />
-
-            {features.backgroundRemoval && <DemoColorMatting />}
-
-            {/* 工作区文档画布（支持接收从 AI 助手图片画廊置入的图片资产） */}
-            <div className="demo-document">
-              <div className="demo-document-top">
-                <span>项目画布 · {harness.contextTitle || '演示工作区'}</span>
-                <span>{harness.contextMeta || '01 / 03'}</span>
-              </div>
-              <h2>从想法开始，全链路协同</h2>
-              <p>
-                在工作区中实时调试 <code>SangAIKit</code> 的主题色盘、宿主功能开关、插槽扩展与工具链。你也可以点击下方按钮一键生成示例对话，或在「历史对话 → 图片画廊」中将 AI 生成图片直接置入此画布。
-              </p>
-              <div className="demo-document-quick">
-                <button
-                  type="button"
-                  className="demo-lab-action-chip"
-                  disabled={assistant.busy}
-                  onClick={() => void handleSeedShowcase()}
-                >
-                  <Wand2 size={13} />
-                  <span>一键注入含画廊图片的示例对话</span>
-                </button>
-                <button
-                  type="button"
-                  className="demo-lab-action-chip"
-                  onClick={() => setActiveView('docs')}
-                >
-                  <BookOpen size={13} />
-                  <span>打开帮助文档中心</span>
-                </button>
-              </div>
-              <div className="demo-rule" />
-
-              {insertedAssets.length > 0 ? (
-                <div className="demo-inserted-gallery" aria-label="已置入画布的图片资产">
-                  <div className="demo-inserted-header">
-                    <strong>已从 AI 画廊置入画布的视觉资产 ({insertedAssets.length})</strong>
-                    <button
-                      type="button"
-                      className="demo-reset"
-                      onClick={() => setInsertedAssets([])}
-                    >
-                      <Trash2 size={12} /> 清空画布资产
-                    </button>
-                  </div>
-                  <div className="demo-inserted-grid">
-                    {insertedAssets.map(asset => (
-                      <div key={`${asset.sessionId}:${asset.imageId}:${asset.insertedAt}`} className="demo-inserted-card">
-                        <div className="demo-inserted-card-top">
-                          <ImageIcon size={14} />
-                          <strong>{asset.name}</strong>
-                          <span className="demo-inserted-category">{asset.category}</span>
+                    {insertedAssets.length > 0 ? (
+                      <div className="demo-inserted-gallery" aria-label="已置入画布的图片资产">
+                        <div className="demo-inserted-header">
+                          <strong>已从 AI 画廊置入画布的视觉资产 ({insertedAssets.length})</strong>
+                          <button
+                            type="button"
+                            className="demo-reset"
+                            onClick={() => setInsertedAssets([])}
+                          >
+                            <Trash2 size={12} /> 清空画布资产
+                          </button>
                         </div>
-                        {asset.prompt && <p>Prompt: {asset.prompt}</p>}
-                        <small>会话 ID: {asset.sessionId} · 图像 ID: {asset.imageId}</small>
+                        <div className="demo-inserted-grid">
+                          {insertedAssets.map(asset => (
+                            <div key={`${asset.sessionId}:${asset.imageId}:${asset.insertedAt}`} className="demo-inserted-card">
+                              <div className="demo-inserted-card-top">
+                                <ImageIcon size={14} />
+                                <strong>{asset.name}</strong>
+                                <span className="demo-inserted-category">{asset.category}</span>
+                              </div>
+                              {asset.prompt && <p>Prompt: {asset.prompt}</p>}
+                              <small>会话 ID: {asset.sessionId} · 图像 ID: {asset.imageId}</small>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    ))}
+                    ) : (
+                      <div className="demo-lines"><span /><span /><span /></div>
+                    )}
                   </div>
-                </div>
-              ) : (
-                <div className="demo-lines"><span /><span /><span /></div>
-              )}
-            </div>
 
-            <DemoRequestInspector request={lastRequest} />
-          </>
-        )}
+                  <DemoRequestInspector request={lastRequest} />
+                </>
+              )}
+
+              {activeSection === 'workflow' && (
+                <DemoCapabilityLab section="workflow" {...commonLabProps} />
+              )}
+
+              {activeSection === 'simulator' && (
+                <DemoCapabilityLab section="simulator" {...commonLabProps} />
+              )}
+
+              {activeSection === 'appearance' && (
+                <>
+                  <section className="demo-theme-studio" aria-label="主题色彩方案">
+                    <div className="demo-theme-studio-header">
+                      <div className="demo-theme-studio-title">
+                        <div>
+                          <span className="demo-section-kicker">COLOR SYSTEM & PALETTES</span>
+                          <h2>多套色彩切换（含原项目提取配色）</h2>
+                        </div>
+                      </div>
+                      <div className="demo-theme-studio-meta">
+                        <Palette size={14} />
+                        <span>当前：{activePalette.name}{customAccent ? ` · 自定义 (${customAccent})` : ` · ${activePalette.badge}`}</span>
+                        {(paletteId !== 'default' || customAccent !== null) && (
+                          <button type="button" className="demo-reset" onClick={() => selectPalette('default')} title="恢复默认曜石靛蓝配色">
+                            <RotateCcw size={12} /> 恢复默认配色
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="demo-theme-grid">
+                      {THEME_PALETTES.map(preset => {
+                        const isSelected = paletteId === preset.id && !customAccent;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            className="demo-theme-card"
+                            aria-pressed={isSelected}
+                            onClick={() => selectPalette(preset.id)}
+                          >
+                            <div className="demo-theme-card-top">
+                              <span className="demo-theme-card-name">
+                                {preset.name}
+                                <span className="demo-theme-card-tag">{preset.badge}</span>
+                              </span>
+                              <span className="demo-theme-swatches" aria-hidden="true">
+                                <i style={{ background: preset.swatches[0] }} />
+                                <i style={{ background: preset.swatches[1] }} />
+                                <i style={{ background: preset.swatches[2] }} />
+                              </span>
+                            </div>
+                            <small>{preset.description}</small>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <DemoCapabilityLab section="ui" {...commonLabProps} />
+                </>
+              )}
+
+              {activeSection === 'integration' && (
+                <>
+                  <DemoIntegrationSettings
+                    features={features}
+                    onFeaturesChange={updateFeatures}
+                    maxToolRounds={config.maxToolRounds ?? DEFAULT_SETTINGS.maxToolRounds}
+                    maxImageFailures={config.maxImageFailures ?? DEFAULT_SETTINGS.maxImageFailures}
+                    onLimitChange={updateLimit}
+                    validImageModelCount={availableImageModels(config).length}
+                    skillCount={config.skills?.length ?? 0}
+                    hostToolNames={hostTools.map(tool => tool.name)}
+                    onReset={resetIntegration}
+                  />
+                  <DemoCapabilityLab section="slots" {...commonLabProps} />
+                  <DemoCapabilityLab section="gallery" {...commonLabProps} />
+                </>
+              )}
+
+              {activeSection === 'matting' && (
+                features.backgroundRemoval ? (
+                  <DemoColorMatting />
+                ) : (
+                  <section className="demo-matting-empty">
+                    <Scissors size={28} />
+                    <h2>本地去背与色彩抠图功能当前已关闭</h2>
+                    <p>你可以在「接入插槽」中或直接点击下方按钮启用 <code>backgroundRemoval</code> 能力。</p>
+                    <button
+                      type="button"
+                      className="demo-lab-seed-btn"
+                      onClick={() => updateFeatures({ ...features, backgroundRemoval: true })}
+                    >
+                      立即启用本地抠图能力
+                    </button>
+                  </section>
+                )
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
 

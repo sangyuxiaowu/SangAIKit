@@ -8,11 +8,13 @@ import {
   CheckCircle2,
   CircleAlert,
   Copy,
+  CornerUpLeft,
   FileText,
   GitFork,
   History,
   Image as ImageIcon,
   ImagePlus,
+  ListOrdered,
   LoaderCircle,
   Maximize2,
   Minus,
@@ -1169,18 +1171,6 @@ export default function AiAssistant({
                       </div>
                     </div>
                   )}
-                  {assistant.queuedMessages?.map(item => (
-                    <div className="cf-ai-queued-message" key={item.id}>
-                      <div className="cf-ai-queued-content">
-                        <span className="cf-ai-queued-label">{label('排队中', 'Queued')}</span>
-                        <div>{item.prompt}</div>
-                        {item.attachments.map(attachment => <div key={attachment.image.id}>{attachment.image.name}</div>)}
-                      </div>
-                      <button type="button" onClick={() => assistant.removeQueuedMessage?.(item.id)} title={label('删除排队消息', 'Remove queued message')} aria-label={label('删除排队消息', 'Remove queued message')}>
-                        <X size={15} />
-                      </button>
-                    </div>
-                  ))}
                 </>
               )}
               </div>
@@ -1249,6 +1239,111 @@ export default function AiAssistant({
               </div>
             )}
 
+            {/* 待发送队列托盘（固定停靠于输入框上方，不随消息流滚走） */}
+            {(assistant.queuedMessages?.length ?? 0) > 0 && (
+              <section
+                className="cf-ai-queue-tray"
+                aria-label={label('待发送队列', 'Queued messages')}
+              >
+                <div className="cf-ai-queue-header">
+                  <div className="cf-ai-queue-header-left">
+                    <ListOrdered size={13} />
+                    <span className="cf-ai-queue-title">{label('待发送队列', 'Up Next')}</span>
+                    <span className="cf-ai-queue-count">{assistant.queuedMessages!.length}</span>
+                    <span className="cf-ai-queue-hint">
+                      {label('回复完成后依次发送', 'Sends after reply')}
+                    </span>
+                  </div>
+                  {assistant.takeQueuedMessages && (
+                    <button
+                      type="button"
+                      className="cf-ai-queue-restore-all"
+                      onClick={() => {
+                        const pending = assistant.takeQueuedMessages?.() || [];
+                        if (!pending.length) return;
+                        const restored = [...pending.map(item => item.prompt), promptRef.current].filter(Boolean).join('\n');
+                        promptRef.current = restored;
+                        selectionRef.current = { start: restored.length, end: restored.length };
+                        setPrompt(restored);
+                        setImageUploads(previous => [...pending.flatMap(item => item.attachments), ...previous]);
+                        inputRef.current?.focus();
+                      }}
+                      title={label('将全部排队消息收回至输入框', 'Move all queued messages back to input')}
+                      aria-label={label('收回至输入框', 'Move all back to input')}
+                    >
+                      <CornerUpLeft size={12} />
+                      <span>{label('收回编辑', 'Edit all')}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="cf-ai-queue-list custom-scrollbar">
+                  {assistant.queuedMessages!.map((item, index) => (
+                    <div className="cf-ai-queued-message" key={item.id}>
+                      <span className="cf-ai-queued-index">#{index + 1}</span>
+                      <div className="cf-ai-queued-content">
+                        <div className="cf-ai-queued-meta">
+                          <span className="cf-ai-queued-label">{label('排队中', 'Queued')}</span>
+                          {item.attachments.length > 0 && (
+                            <span className="cf-ai-queued-att-count">
+                              <ImageIcon size={10} />
+                              <span>{item.attachments.length}</span>
+                            </span>
+                          )}
+                        </div>
+                        {item.prompt && (
+                          <div className="cf-ai-queued-text" title={item.prompt}>{item.prompt}</div>
+                        )}
+                        {item.attachments.length > 0 && (
+                          <div className="cf-ai-queued-attachments">
+                            {item.attachments.map(attachment => (
+                              <span
+                                className="cf-ai-queued-attachment"
+                                key={attachment.image.id}
+                                title={attachment.image.name}
+                              >
+                                <ImageIcon size={10} />
+                                <span>{attachment.image.name}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="cf-ai-queued-actions">
+                        <button
+                          type="button"
+                          className="cf-ai-queued-action"
+                          onClick={() => {
+                            assistant.removeQueuedMessage?.(item.id);
+                            const nextText = [item.prompt, promptRef.current].filter(Boolean).join('\n');
+                            promptRef.current = nextText;
+                            selectionRef.current = { start: nextText.length, end: nextText.length };
+                            setPrompt(nextText);
+                            if (item.attachments.length) {
+                              setImageUploads(previous => [...item.attachments, ...previous]);
+                            }
+                            inputRef.current?.focus();
+                          }}
+                          title={label('收回至输入框编辑', 'Move to input to edit')}
+                          aria-label={label('收回至输入框编辑', 'Move to input to edit')}
+                        >
+                          <CornerUpLeft size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="cf-ai-queued-action is-danger"
+                          onClick={() => assistant.removeQueuedMessage?.(item.id)}
+                          title={label('删除排队消息', 'Remove queued message')}
+                          aria-label={label('删除排队消息', 'Remove queued message')}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* 底部输入框容器 (上方提供宿主工具栏插槽，下方悬浮极小尺寸控制工具栏) */}
             <form
               className="p-3 border-t shrink-0 bg-slate-900/60 border-slate-800/80"
@@ -1266,7 +1361,7 @@ export default function AiAssistant({
                   {composerToolbarContent}
                 </div>
               )}
-              <div className="relative rounded-xl border transition-colors focus-within:border-blue-500 bg-slate-950/70 border-slate-700/80">
+              <div className={`cf-ai-composer-box relative rounded-xl border transition-colors focus-within:border-blue-500 bg-slate-950/70 border-slate-700/80${assistant.busy && !composerDisabled ? ' is-queuing' : ''}`}>
                 {imageUploads.length > 0 && (
                   <div className="flex gap-2 overflow-x-auto px-2 pt-2">
                     {imageUploads.map((upload, index) => (
@@ -1295,10 +1390,17 @@ export default function AiAssistant({
                   value={prompt}
                   rows={3}
                   aria-label={label('发送消息', 'Message')}
-                  placeholder={label(
-                    '向 AI 助手输入消息，Ctrl+Enter 发送',
-                    'Message the AI Assistant, Ctrl+Enter to send'
-                  )}
+                  placeholder={
+                    assistant.busy && !composerDisabled
+                      ? label(
+                          '正在生成回复，输入下一条内容并按 Ctrl+Enter 排队发送…',
+                          'Generating reply — press Ctrl+Enter to queue next…'
+                        )
+                      : label(
+                          '向 AI 助手输入消息，Ctrl+Enter 发送',
+                          'Message the AI Assistant, Ctrl+Enter to send'
+                        )
+                  }
                   onChange={event => {
                     promptRef.current = event.target.value;
                     setPrompt(event.target.value);
@@ -1365,26 +1467,42 @@ export default function AiAssistant({
                     {renderModelControls(controlsDisabled, english)}
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    {assistant.busy && (composerDisabled || (!prompt.trim() && !(active.model.supportsVision && imageUploads.length))) ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const pending = assistant.takeQueuedMessages?.() || [];
-                          if (pending.length) {
-                            const restored = [...pending.map(item => item.prompt), promptRef.current].filter(Boolean).join('\n');
-                            promptRef.current = restored;
-                            selectionRef.current = { start: restored.length, end: restored.length };
-                            setPrompt(restored);
-                            setImageUploads(previous => [...pending.flatMap(item => item.attachments), ...previous]);
-                          }
-                          assistant.stop();
-                        }}
-                        className="relative -top-0.5 w-8 h-8 flex items-center justify-center rounded-full bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer active:scale-95 shadow-md shadow-rose-900/40"
-                        title={label('停止', 'Stop')}
-                      >
-                        <Square size={12} />
-                      </button>
+                  <div className="flex items-center gap-1.5">
+                    {assistant.busy ? (
+                      <>
+                        {!composerDisabled && (prompt.trim() || (active.model.supportsVision && imageUploads.length > 0)) && (
+                          <button
+                            type="submit"
+                            className="cf-ai-queue-submit-btn"
+                            title={label('发送消息 (Ctrl+Enter)', 'Send message (Ctrl+Enter)')}
+                          >
+                            <Send size={12} />
+                            <span>{label('排队', 'Queue')}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pending = assistant.takeQueuedMessages?.() || [];
+                            if (pending.length) {
+                              const restored = [...pending.map(item => item.prompt), promptRef.current].filter(Boolean).join('\n');
+                              promptRef.current = restored;
+                              selectionRef.current = { start: restored.length, end: restored.length };
+                              setPrompt(restored);
+                              setImageUploads(previous => [...pending.flatMap(item => item.attachments), ...previous]);
+                            }
+                            assistant.stop();
+                          }}
+                          className={`relative -top-0.5 flex items-center justify-center rounded-full bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer active:scale-95 shadow-md shadow-rose-900/40 ${
+                            !composerDisabled && (prompt.trim() || (active.model.supportsVision && imageUploads.length > 0))
+                              ? 'w-7 h-7'
+                              : 'w-8 h-8'
+                          }`}
+                          title={label('停止', 'Stop')}
+                        >
+                          <Square size={11} />
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="submit"

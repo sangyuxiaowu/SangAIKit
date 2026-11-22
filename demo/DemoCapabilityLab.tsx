@@ -4,6 +4,7 @@ import {
   Braces,
   Image as ImageIcon,
   Languages,
+  ListOrdered,
   Maximize2,
   Minimize2,
   Play,
@@ -75,7 +76,8 @@ export const DEFAULT_HARNESS_SETTINGS: Readonly<DemoHarnessSettings> = {
     simulateMultiTools: true,
     simulateImageGeneration: false,
     simulateTokenUsage: true,
-    simulateContinuable: false
+    simulateContinuable: false,
+    simulateSlowStream: false
   }
 };
 
@@ -133,7 +135,10 @@ export interface DemoPlaceholderValues {
   '角色:李四': string;
 }
 
+export type DemoLabSection = 'workflow' | 'simulator' | 'ui' | 'slots' | 'gallery';
+
 interface DemoCapabilityLabProps {
+  section?: DemoLabSection;
   settings: DemoHarnessSettings;
   onChange: (next: DemoHarnessSettings) => void;
   onReset: () => void;
@@ -144,6 +149,7 @@ interface DemoCapabilityLabProps {
   onApplyWindowPreset: (preset: 'default' | 'compact' | 'wide' | 'center') => void;
   onSeedShowcaseSession: () => Promise<void>;
   onTriggerMinimizedTickerDemo: () => Promise<void>;
+  onTriggerQueueDemo?: () => Promise<void>;
   assistantBusy: boolean;
   availableTools: ToolDescriptor[];
   activeSessionTools: string[];
@@ -155,7 +161,36 @@ interface DemoCapabilityLabProps {
   onInjectComposerExample: () => void;
 }
 
+const SECTION_META: Record<DemoLabSection, { kicker: string; title: string; note: string }> = {
+  workflow: {
+    kicker: 'SESSION & TOOLS & PLACEHOLDERS',
+    title: '宿主启动会话、会话工具与占位符',
+    note: '配置系统提示词、初始/实时会话可用工具（业务工具 + 内置工具）、占位符实时快照与输入框上方工具栏插槽。'
+  },
+  simulator: {
+    kicker: 'LOCAL SIMULATOR & MESSAGE QUEUE',
+    title: '本地模拟流、排队发送与状态演练',
+    note: '无需真实 API Key，即可完整模拟思考流、多步工具链、本地生图、Token 用量以及生成期间的排队发送体验。'
+  },
+  ui: {
+    kicker: 'LOCALE, COPY & FLOATING PANEL',
+    title: '多语言文案、场景人设与浮窗尺寸',
+    note: '实时调试助手标题、空白态引导、上下文状态栏、语言切换以及 useFloatingPanel 的尺寸与位置预设。'
+  },
+  slots: {
+    kicker: 'EXTENSION SLOTS & SETTINGS',
+    title: '组件插槽与设置中心扩展',
+    note: '动态开关对话分叉、视觉输入、Token 进度环、模型控制器、本机密钥管理与配置中心各项扩展插槽。'
+  },
+  gallery: {
+    kicker: 'IMAGE GALLERY & CANVAS BRIDGE',
+    title: '图片画廊与画布联动配置',
+    note: '配置「历史对话 → 图片画廊」中的置入画布按钮、禁用原因提示及过程预览图可见性。'
+  }
+};
+
 export default function DemoCapabilityLab({
+  section,
   settings,
   onChange,
   onReset,
@@ -166,6 +201,7 @@ export default function DemoCapabilityLab({
   onApplyWindowPreset,
   onSeedShowcaseSession,
   onTriggerMinimizedTickerDemo,
+  onTriggerQueueDemo,
   assistantBusy,
   availableTools,
   activeSessionTools,
@@ -178,7 +214,9 @@ export default function DemoCapabilityLab({
 }: DemoCapabilityLabProps) {
   const [seeding, setSeeding] = useState(false);
   const [launching, setLaunching] = useState(false);
-  const [activeTab, setActiveTab] = useState<'workflow' | 'ui' | 'slots' | 'gallery' | 'simulator'>('workflow');
+  const [internalTab, setInternalTab] = useState<DemoLabSection>('workflow');
+  const activeTab = section ?? internalTab;
+  const meta = section ? SECTION_META[section] : null;
   const [launchTitle, setLaunchTitle] = useState('小说创作：寒雾古城');
   const [launchSystemPrompt, setLaunchSystemPrompt] = useState(
     '你是一位擅长东方悬疑长篇小说的共创编辑。当前作品世界观设定：{{故事介绍}}。请严格依据设定、卷纲与角色档案展开情节，人物言行须符合设定。'
@@ -245,86 +283,96 @@ export default function DemoCapabilityLab({
   };
 
   return (
-    <section className="demo-lab" aria-label="组件能力与交互实验室">
+    <section className="demo-lab" aria-label={meta ? meta.title : '组件能力与交互实验室'}>
       <header className="demo-lab-header">
         <div>
-          <span className="demo-section-kicker">CAPABILITY PLAYGROUND & PROPS CONTROLS</span>
-          <h2>组件能力与交互实验室（全量参数实时演练）</h2>
+          <span className="demo-section-kicker">{meta ? meta.kicker : 'CAPABILITY PLAYGROUND & PROPS CONTROLS'}</span>
+          <h2>{meta ? meta.title : '组件能力与交互实验室（全量参数实时演练）'}</h2>
         </div>
         <div className="demo-lab-header-actions">
-          <button
-            type="button"
-            className="demo-lab-seed-btn"
-            disabled={seeding || assistantBusy}
-            onClick={() => void handleSeed()}
-            title="向助手注入包含思考流、多工具调用、AI生图、过程预览图与参考附件的完整演示会话"
-          >
-            <Wand2 size={13} />
-            <span>{seeding ? '正在注入演示数据...' : '一键注入全功能演示会话'}</span>
-          </button>
+          {(!section || section === 'simulator') && (
+            <button
+              type="button"
+              className="demo-lab-seed-btn"
+              disabled={seeding || assistantBusy}
+              onClick={() => void handleSeed()}
+              title="向助手注入包含思考流、多工具调用、AI生图、过程预览图与参考附件的完整演示会话"
+            >
+              <Wand2 size={13} />
+              <span>{seeding ? '正在注入演示数据...' : '一键注入全功能演示会话'}</span>
+            </button>
+          )}
           <button type="button" className="demo-reset" onClick={onReset} title="恢复实验室默认参数">
-            <RotateCcw size={13} /> 重置实验室
+            <RotateCcw size={13} /> 重置参数
           </button>
         </div>
       </header>
 
       <p className="demo-integration-note">
-        全方位控制 <code>AiAssistant</code>、<code>AiSettings</code>、<code>SessionList</code>、<code>ModelControls</code> 与 <code>TokenUsageBar</code> 的所有 Props、插槽与本地模拟行为。
+        {meta ? (
+          meta.note
+        ) : (
+          <>
+            全方位控制 <code>AiAssistant</code>、<code>AiSettings</code>、<code>SessionList</code>、<code>ModelControls</code> 与 <code>TokenUsageBar</code> 的所有 Props、插槽与本地模拟行为。
+          </>
+        )}
       </p>
 
-      {/* 顶部子标签切换 */}
-      <div className="demo-lab-tabs" role="tablist" aria-label="能力分类">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'workflow'}
-          className={`demo-lab-tab ${activeTab === 'workflow' ? 'active' : ''}`}
-          onClick={() => setActiveTab('workflow')}
-        >
-          <Rocket size={13} />
-          <span>会话启动、工具与占位符</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'simulator'}
-          className={`demo-lab-tab ${activeTab === 'simulator' ? 'active' : ''}`}
-          onClick={() => setActiveTab('simulator')}
-        >
-          <Sparkles size={13} />
-          <span>本地模拟与场景触发</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'ui'}
-          className={`demo-lab-tab ${activeTab === 'ui' ? 'active' : ''}`}
-          onClick={() => setActiveTab('ui')}
-        >
-          <Languages size={13} />
-          <span>文案、多语言与浮窗尺寸</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'slots'}
-          className={`demo-lab-tab ${activeTab === 'slots' ? 'active' : ''}`}
-          onClick={() => setActiveTab('slots')}
-        >
-          <Sliders size={13} />
-          <span>组件插槽与设置中心扩展</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'gallery'}
-          className={`demo-lab-tab ${activeTab === 'gallery' ? 'active' : ''}`}
-          onClick={() => setActiveTab('gallery')}
-        >
-          <ImageIcon size={13} />
-          <span>图片画廊与画布联动</span>
-        </button>
-      </div>
+      {/* 仅在未由左侧栏拆分控制时显示内部子标签 */}
+      {!section && (
+        <div className="demo-lab-tabs" role="tablist" aria-label="能力分类">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'workflow'}
+            className={`demo-lab-tab ${activeTab === 'workflow' ? 'active' : ''}`}
+            onClick={() => setInternalTab('workflow')}
+          >
+            <Rocket size={13} />
+            <span>会话启动、工具与占位符</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'simulator'}
+            className={`demo-lab-tab ${activeTab === 'simulator' ? 'active' : ''}`}
+            onClick={() => setInternalTab('simulator')}
+          >
+            <Sparkles size={13} />
+            <span>本地模拟与场景触发</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'ui'}
+            className={`demo-lab-tab ${activeTab === 'ui' ? 'active' : ''}`}
+            onClick={() => setInternalTab('ui')}
+          >
+            <Languages size={13} />
+            <span>文案、多语言与浮窗尺寸</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'slots'}
+            className={`demo-lab-tab ${activeTab === 'slots' ? 'active' : ''}`}
+            onClick={() => setInternalTab('slots')}
+          >
+            <Sliders size={13} />
+            <span>组件插槽与设置中心扩展</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'gallery'}
+            className={`demo-lab-tab ${activeTab === 'gallery' ? 'active' : ''}`}
+            onClick={() => setInternalTab('gallery')}
+          >
+            <ImageIcon size={13} />
+            <span>图片画廊与画布联动</span>
+          </button>
+        </div>
+      )}
 
       {/* 面板 0：宿主启动会话、统一工具选择、占位符快照与工具栏插槽 */}
       {activeTab === 'workflow' && (
@@ -572,14 +620,48 @@ export default function DemoCapabilityLab({
                 <small>在消息底部生成 Token 徽章（悬停查看输入/输出/缓存/推理明细与 tokens/s）并更新底部用量环。</small>
               </span>
             </label>
+            <label className="demo-feature">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.simulation.simulateSlowStream)}
+                onChange={e => updateSim('simulateSlowStream', e.target.checked)}
+              />
+              <span>
+                <strong>慢速流式响应（便于演练排队发送）</strong>
+                <small>将本地演示的思考与回复速度放慢至 3 倍，方便在生成期间输入多条后续消息并体验队列托盘。</small>
+              </span>
+            </label>
+
+            <label className="demo-feature">
+              <input
+                type="checkbox"
+                checked={settings.simulation.simulateContinuable}
+                onChange={e => updateSim('simulateContinuable', e.target.checked)}
+              />
+              <span>
+                <strong>注入示例时保留「可继续生成」按钮 (Continuable)</strong>
+                <small>一键注入全功能演示会话时，将最后一条助手消息标记为达到轮次上限，可直接体验继续按钮。</small>
+              </span>
+            </label>
           </div>
 
           <div className="demo-lab-actions-bar">
             <div className="demo-lab-actions-label">
               <strong>快捷交互演练：</strong>
-              <span>一键触发特殊组件状态</span>
+              <span>一键触发特殊组件状态与生成期间排队</span>
             </div>
             <div className="demo-lab-btn-group">
+              {onTriggerQueueDemo && (
+                <button
+                  type="button"
+                  className="demo-lab-seed-btn"
+                  disabled={assistantBusy}
+                  onClick={() => void onTriggerQueueDemo()}
+                >
+                  <ListOrdered size={12} />
+                  <span>一键演练生成期间排队发送</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="demo-lab-action-chip"
