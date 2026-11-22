@@ -1819,3 +1819,11 @@ button { cursor: pointer; }
   color: var(--demo-muted);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
+
+@keyframes demo-spin {
+  to { transform: rotate(360deg); }
+}
+
+.demo-spin {
+  animation: demo-spin 1s linear infinite;
+}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createRef, useMemo } from 'react';
+import { act, createRef, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
@@ -746,3 +746,179 @@ it('resolves placeholders in session systemPrompt, displays clickable chips & im
     host.remove();
   }
 });
+
+it('hides panel on close button click without aborting active generation', async () => {
+  const { storage } = createMemoryStorage();
+  let aborted = false;
+  let releaseRun!: () => void;
+
+  const runner: AssistantRunner = async (_entries, events) => {
+    events.signal.addEventListener('abort', () => { aborted = true; }, { once: true });
+    await new Promise<void>(resolve => { releaseRun = resolve; });
+    events.onText('后台生成完成');
+  };
+
+  let controller!: ReturnType<typeof useAssistant>;
+  let setPanelOpen!: (next: boolean) => void;
+  function Harness() {
+    const [open, setOpen] = useState(true);
+    setPanelOpen = setOpen;
+    controller = useAssistant(runner, storage);
+    return (
+      <AiAssistant
+        assistant={controller}
+        floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+        open={open}
+        onOpenChange={setOpen}
+        language="zh"
+        title="AI 助手"
+        emptyTitle="就绪"
+        emptyDescription="描述"
+        active={{ model: { supportsVision: false } }}
+        quickSnippets={[]}
+        loadImage={async () => null}
+        createImageUpload={async () => { throw new Error('unused'); }}
+        imageModelForTool={() => undefined}
+        sumUsage={() => undefined}
+        renderMarkdown={content => <div>{content}</div>}
+        renderUsage={() => null}
+        renderModelControls={() => null}
+        renderSettings={() => null}
+      />
+    );
+  }
+
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<Harness />); });
+
+    let running!: Promise<void>;
+    await act(async () => { running = controller.send('测试隐藏不中断'); });
+    expect(controller.busy).toBe(true);
+
+    // Click X close button while generating
+    const closeBtn = host.querySelector<HTMLButtonElement>('.cf-ai-icon-close')!;
+    expect(closeBtn).not.toBeNull();
+    await act(async () => { closeBtn.click(); });
+
+    // Panel is hidden, but generation was NOT aborted and remains busy
+    expect(host.querySelector('.cf-ai-panel')).toBeNull();
+    expect(aborted).toBe(false);
+    expect(controller.busy).toBe(true);
+
+    // Finish background generation, then re-open panel to see completed reply
+    await act(async () => { releaseRun(); await running; });
+    expect(controller.busy).toBe(false);
+    await act(async () => { setPanelOpen(true); });
+    expect(host.textContent).toContain('后台生成完成');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('auto-collapses long user messages and folds assistant reasoning/tool steps on completion and history load', async () => {
+  let releaseToolPhase!: () => void;
+
+  const runner: AssistantRunner = async (_entries, events) => {
+    events.onReasoning('先检查上下文与工具状态。', 'r1');
+    events.onTool({ id: 't1', name: 'read_workspace', arguments: '{}', status: 'running', startedAt: Date.now() });
+    await new Promise<void>(resolve => { releaseToolPhase = resolve; });
+    events.onTool({ id: 't1', name: 'read_workspace', arguments: '{}', status: 'success', durationMs: 400, result: '{"ok":true}' });
+    events.onTool({ id: 't2', name: 'list_fonts', arguments: '{}', status: 'success', durationMs: 300, result: '["Noto"]' });
+    events.onText('所有工具执行完毕，这是最终答复。');
+  };
+
+  const { storage, getSaved } = createMemoryStorage();
+  let controller!: ReturnType<typeof useAssistant>;
+  function Harness() {
+    controller = useAssistant(runner, storage);
+    return (
+      <AiAssistant
+        assistant={controller}
+        floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+        open
+        language="zh"
+        title="AI 助手"
+        emptyTitle="就绪"
+        emptyDescription="描述"
+        active={{ model: { supportsVision: false } }}
+        quickSnippets={[]}
+        loadImage={async () => null}
+        createImageUpload={async () => { throw new Error('unused'); }}
+        imageModelForTool={() => undefined}
+        sumUsage={() => undefined}
+        renderMarkdown={content => <div>{content}</div>}
+        renderUsage={() => null}
+        renderModelControls={() => null}
+        renderSettings={() => null}
+      />
+    );
+  }
+
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => { root.render(<Harness />); });
+
+    const longUserInput = [
+      '第一行：这是很长的用户背景说明内容，用来触发自动折叠机制。',
+      '第二行：包含角色设定、剧情冲突以及时间线约束。',
+      '第三行：需要检查章节连贯性与伏笔回收情况。',
+      '第四行：补充场景描写与对白语气要求。',
+      '第五行：请分步骤输出修改建议并列出依据。'
+    ].join('\n');
+
+    let running!: Promise<void>;
+    await act(async () => { running = controller.send(longUserInput); });
+
+    // 1. Long user message automatically collapses after send and can be expanded/collapsed
+    const userBody = host.querySelector('.cf-ai-user-body')!;
+    const userToggle = host.querySelector<HTMLButtonElement>('.cf-ai-user-toggle')!;
+    expect(userBody.classList.contains('is-collapsed')).toBe(true);
+    expect(userToggle.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { userToggle.click(); });
+    expect(host.querySelector('.cf-ai-user-body')!.classList.contains('is-collapsed')).toBe(false);
+    expect(userToggle.getAttribute('aria-expanded')).toBe('true');
+
+    // 2. During generation, the outer process group is expanded so live reasoning & tools are visible
+    const processToggleWhileBusy = host.querySelector<HTMLButtonElement>('.cf-ai-process-toggle')!;
+    expect(processToggleWhileBusy).not.toBeNull();
+    expect(processToggleWhileBusy.getAttribute('aria-expanded')).toBe('true');
+    expect(host.querySelector('.cf-ai-process-body .cf-ai-tool')).not.toBeNull();
+
+    // 3. Once the turn finishes, the outer process group automatically collapses
+    await act(async () => { releaseToolPhase(); await running; });
+    const processToggleAfterDone = host.querySelector<HTMLButtonElement>('.cf-ai-process-toggle')!;
+    expect(processToggleAfterDone.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('.cf-ai-process-body')).toBeNull();
+
+    // Clicking the collapsed process summary expands to reveal reasoning + both tool cards
+    await act(async () => { processToggleAfterDone.click(); });
+    expect(processToggleAfterDone.getAttribute('aria-expanded')).toBe('true');
+    expect(host.querySelectorAll('.cf-ai-process-body .cf-ai-tool')).toHaveLength(2);
+    expect(host.querySelectorAll('.cf-ai-process-body .cf-ai-reasoning')).toHaveLength(1);
+
+    // 4. Reloading from saved history preserves both collapsed user input and collapsed process group
+    const savedSnapshot = getSaved()!;
+    expect(savedSnapshot.sessions.length).toBeGreaterThan(0);
+
+    await act(async () => root.unmount());
+    const root2 = createRoot(host);
+    try {
+      await act(async () => { root2.render(<Harness />); });
+      expect(host.querySelector('.cf-ai-user-body')!.classList.contains('is-collapsed')).toBe(true);
+      const reloadedProcessToggle = host.querySelector<HTMLButtonElement>('.cf-ai-process-toggle')!;
+      expect(reloadedProcessToggle.getAttribute('aria-expanded')).toBe('false');
+      expect(host.querySelector('.cf-ai-process-body')).toBeNull();
+    } finally {
+      await act(async () => root2.unmount());
+    }
+  } finally {
+    host.remove();
+  }
+});
+

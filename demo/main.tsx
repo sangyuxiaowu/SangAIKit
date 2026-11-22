@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { BookOpen, Bot, Image as ImageIcon, LayoutDashboard, MessageSquare, Monitor, Moon, Palette, Rocket, RotateCcw, Scissors, Sliders, Sparkles, Sun, Trash2, Wand2 } from 'lucide-react';
+import { BookOpen, Bot, Image as ImageIcon, LayoutDashboard, LoaderCircle, MessageSquare, Monitor, Moon, Palette, Rocket, RotateCcw, Scissors, Sliders, Sparkles, Sun, Trash2, Wand2 } from 'lucide-react';
 import { AiAssistant, AiSettings, ConfigDecryptionError, EncryptionKeySettings, FontSettings, ImageModelSettings, ModelControls, SkillSettings, TokenUsageBar, DEFAULT_SETTINGS, availableImageModels, createBrowserAiStore, createEndpoint, createImageUpload, createKeyBackupCodec, createModel, createToolRegistry, listAvailableTools, normalizeConfig, normalizeAiFeatures, resolveSelection, selectModel, sessionUsageSummary, sumUsage, updateActiveModel, useFloatingPanel, useResolvedTheme, type AiConfig, type AiFeatures, type AssistantTheme, type ComposerController, type FloatingStore, type InsertGalleryImageInput, type PlaceholderConfig, type PlaceholderItem, type ResponsesRequestSnapshot, type StartSessionOptions } from '../src';
 import { DEMO_FEATURES, forkDemoConversation, loadDemoImage, seedDemoShowcaseSession, useDemoAssistant } from './useDemoAssistant';
 import DemoIntegrationSettings from './DemoIntegrationSettings';
@@ -482,7 +482,13 @@ function Demo() {
         <button
           type="button"
           className={`demo-rail-item ${open && !floating.minimized ? 'active' : ''}`}
-          title={open && !floating.minimized ? '隐藏 AI 助手' : '打开 AI 助手'}
+          title={
+            !open && assistant.busy
+              ? 'AI 正在后台生成，点击展开面板'
+              : open && !floating.minimized
+                ? '隐藏 AI 助手'
+                : '打开 AI 助手'
+          }
           aria-label="打开 AI 助手"
           onClick={() => {
             if (open && !floating.minimized) {
@@ -493,8 +499,8 @@ function Demo() {
             }
           }}
         >
-          <MessageSquare size={18} />
-          <span>AI 助手</span>
+          {!open && assistant.busy ? <LoaderCircle size={18} className="demo-spin" /> : <MessageSquare size={18} />}
+          <span>{!open && assistant.busy ? '生成中' : 'AI 助手'}</span>
         </button>
       </div>
     </aside>
@@ -528,7 +534,10 @@ function Demo() {
           </div>
           <label className="demo-color" title="自定义强调色"><input type="color" aria-label="强调色" value={effectiveAccent} onChange={event => setCustomAccent(event.target.value)} /></label>
           <div className="demo-themes" role="group" aria-label="主题">{([['light', '浅色', Sun], ['dark', '深色', Moon], ['system', '跟随系统', Monitor]] as const).map(([value, label, Icon]) => <button key={value} type="button" title={label} aria-label={label} aria-pressed={theme === value} onClick={() => setTheme(value)}><Icon size={16} /></button>)}</div>
-          <button className="demo-open" onClick={() => { setOpen(true); floating.setMinimized(false); }}><Bot size={16} /> AI 助手</button>
+          <button className="demo-open" onClick={() => { setOpen(true); floating.setMinimized(false); }}>
+            {!open && assistant.busy ? <LoaderCircle size={15} className="demo-spin" /> : <Bot size={16} />}
+            {!open && assistant.busy ? 'AI 助手 · 生成中' : 'AI 助手'}
+          </button>
         </div>
       </header>
 

@@ -1396,12 +1396,172 @@
   margin-left: 28px;
 }
 
+.cf-ai-user .cf-ai-message-bubble.is-collapsible {
+  padding-bottom: 6px;
+}
+
+.cf-ai-user-body {
+  position: relative;
+}
+
+.cf-ai-user-body.is-collapsed {
+  max-height: 7.2em;
+  overflow: hidden;
+}
+
+.cf-ai-user-body.is-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.2em;
+  background: linear-gradient(to bottom, transparent, var(--ai-user-bg) 88%);
+  pointer-events: none;
+}
+
+.cf-ai-user-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 4px 0 1px;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--ai-user-border) 75%, transparent);
+  background: transparent;
+  color: var(--ai-accent-strong);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.cf-ai-user-toggle:hover {
+  opacity: 0.85;
+}
+
 .cf-ai-assistant .cf-ai-message-bubble {
   background: var(--ai-assistant-bg);
   border: 1px solid var(--ai-border);
   color: var(--ai-text);
   border-top-left-radius: 4px;
   margin-right: 28px;
+}
+
+/* 助手思考与工具调用外层折叠容器 */
+.cf-ai-process-group {
+  margin: 2px 28px 8px 0;
+  border: 1px solid var(--ai-border);
+  border-radius: 11px;
+  background: var(--ai-surface);
+  overflow: hidden;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.cf-ai-process-group.is-active {
+  border-color: var(--ai-accent-border);
+}
+
+.cf-ai-process-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ai-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cf-ai-process-toggle:hover {
+  background: var(--ai-surface-hover);
+  color: var(--ai-text);
+}
+
+.cf-ai-process-icon {
+  flex-shrink: 0;
+}
+
+.cf-ai-process-icon.is-running {
+  color: #fbbf24;
+}
+
+.cf-ai-panel[data-theme='light'] .cf-ai-process-icon.is-running {
+  color: #d97706;
+}
+
+.cf-ai-process-icon.is-done {
+  color: #34d399;
+}
+
+.cf-ai-panel[data-theme='light'] .cf-ai-process-icon.is-done {
+  color: #059669;
+}
+
+.cf-ai-process-icon.is-error {
+  color: #f43f5e;
+}
+
+.cf-ai-process-summary {
+  flex: 1;
+  min-width: 0;
+  color: var(--ai-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cf-ai-process-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ai-accent-strong);
+}
+
+.cf-ai-process-duration {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ai-muted);
+}
+
+.cf-ai-process-chevron {
+  flex-shrink: 0;
+  color: var(--ai-muted);
+  transition: transform 0.16s ease;
+}
+
+.cf-ai-process-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.cf-ai-process-body {
+  padding: 8px 8px 8px 10px;
+  border-top: 1px solid var(--ai-border-light);
+  background: color-mix(in srgb, var(--ai-code-bg) 52%, var(--ai-surface));
+}
+
+.cf-ai-process-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--ai-border);
+}
+
+.cf-ai-process-steps .cf-ai-reasoning,
+.cf-ai-process-steps .cf-ai-tool {
+  margin: 0;
 }
 
 .cf-ai-message p {

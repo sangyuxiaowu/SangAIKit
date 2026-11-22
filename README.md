@@ -65,6 +65,8 @@ bun run dev
 
 `AiAssistant` 接收 `AssistantController`、浮窗控制、模型视觉能力，以及 Markdown、设置、用量、模型控件等插槽；界面不要求宿主暴露 API Key，发送或鉴权失败由宿主报告。`createResponsesSender` 和连接测试在 Key 为空时不发送 `Authorization`，适用于本地服务或代理；服务是否允许无凭据请求由服务端决定。`AiSettings` 接收配置与校验操作，抠图设置默认由工具包提供，也可通过插槽覆盖；生图、SKILL、字体和密钥面板由宿主注入。`useFloatingPanel` 接收位置存储接口；`useAssistant` 和 `createResponsesSender` 提供通用会话与 Responses 适配。可直接从演示适配器开始：`demo/main.tsx` 管理配置与界面，`demo/useDemoAssistant.ts` 注册工作区、SKILL 和生图工具。
 
+关闭助手面板仅隐藏界面，不停止当前生成；宿主可在 `onOpenChange` 中自行决定停止策略。后台运行需要保持会话控制器挂载，详见[面板关闭与请求生命周期](docs/02-quick-start.md#面板关闭与请求生命周期)。
+
 `createResponsesSender` 可选接收 `onRequest({ endpoint, body })` 观察器，在每次请求发送前报告最终 Responses URL 与 JSON body；快照不包含 HTTP headers 或 API Key。它适合诊断最终 instructions、工具 Schema 和上下文输入。生产宿主接入时应自行决定是否记录、展示或脱敏其中的用户消息与附件数据；demo 检查器会脱敏图像 Base64。
 
 对话数据的所有权由调用方决定。使用 `useAssistant(runner, storage)` 时必须传入存储适配器；`AssistantStorage` 是通用接口，不代表组件会自动选择或创建持久化位置。宿主可接入自己的 IndexedDB、文件或服务端存储。消息上的分叉入口只有在传入 `onFork` 时显示；点击后只回调 `{ sessionId, entryId, responseItemCount? }`，不在共享组件内创建会话或复制图片。宿主负责验证标记、截断对应消息与 Responses 历史、复制引用图片并保存新会话。重新生成入口默认只出现在最后一条已完成的 AI 回复上，宿主可通过 `canRegenerate` 控制；具有画布等外部状态的宿主应自行提供可验证的恢复能力。

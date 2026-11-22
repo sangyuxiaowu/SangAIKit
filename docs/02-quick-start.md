@@ -98,12 +98,18 @@ function HostAssistant() {
 | --- | --- |
 | `entries`、`sessions`、`activeSessionId` | 提供当前会话消息、会话列表及活动会话 ID；保持消息、工具活动与模型历史一致。 |
 | `busy`、`loading`、`saving`、错误状态 | 反映请求、读取、保存和错误状态，供界面启停控件及显示错误。 |
-| `send`、`stop`、`retry`、`regenerate` | 发送消息和附件、停止请求以及处理重试和重新生成；提交前 `send` 抛错时界面恢复草稿。`stop` 的 `panel_closed` 来源表示面板关闭。 |
+| `send`、`stop`、`retry`、`regenerate` | 发送消息和附件、停止请求以及处理重试和重新生成；提交前 `send` 抛错时界面恢复草稿。 |
 | `newSession`、`selectSession`、`renameSession`、`deleteSession` | 管理会话；具体存储、并发保护及删除操作由宿主负责。 |
 | `confirmation`、`clearExecutionError` | 提供确认对话状态和清除执行错误的操作；不需要确认时设为 `null`。 |
 | 可选的图片、工具和分叉相关方法 | 根据宿主能力实现 `deleteImages`、`insertImage`、`setSessionTools` 等；分叉通过视图的 `onFork` 接入。 |
 
 自定义控制器不需要实现队列；缺少 `takeQueuedMessages` 时，生成期间仍可编辑草稿，但不能发送。若支持队列，应提供 `queuedMessages`、`removeQueuedMessage` 和 `takeQueuedMessages`，并在 `send` 中按会话维护队列；`takeQueuedMessages` 应同步移除并返回未发送项，供手动停止时恢复文字和附件。可通过 `messageQueueEnabled: false` 暂时禁止新的排队发送，同时继续提供取回方法以保留已有队列。未指定该字段时，界面根据是否提供 `takeQueuedMessages` 判断队列能力。宿主还需负责工具批次安全交接、错误和关闭时的队列策略及持久化。内置控制器的开启方式和交接规则见[生成期间排队发送](./03-features-and-tools.md#生成期间排队发送)。
+
+## 面板关闭与请求生命周期
+
+点击 X 关闭面板仅隐藏界面，不会主动停止生成；按 Esc 时，确认对话或工具选择面板会优先处理，否则关闭助手面板。重新打开后可查看生成结果。组件通过 `onOpenChange(false)` 通知宿主，宿主若希望关闭时停止，可在回调中调用 `assistant.stop('panel_closed')`。宿主直接改变受控的 `open` 时，应自行执行所需的停止策略。
+
+后台生成依赖控制器保持挂载：不要因隐藏面板而卸载持有 `useAssistant` 的组件，否则该控制器会中止进行中的请求。独立的停止按钮仍可由用户主动中断生成。
 
 ---
 

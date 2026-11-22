@@ -6,6 +6,8 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CircleAlert,
   Copy,
   CornerUpLeft,
@@ -41,8 +43,42 @@ import { formatPlaceholderToken, tokenizePlaceholders } from './placeholders';
 import { resolveToolLabel } from './toolRegistry';
 import { ResolvedThemeContext, useResolvedTheme } from './useResolvedTheme';
 import { normalizeAiFeatures } from './features';
+import type { ActivityItem } from './sessionTypes';
 import '../generated/sang-ai-utilities.css';
 import './assistant.css';
+
+const USER_COLLAPSE_MAX_CHARS = 180;
+const USER_COLLAPSE_MAX_LINES = 4;
+
+function shouldCollapseUserText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  return trimmed.length > USER_COLLAPSE_MAX_CHARS || trimmed.split(/\r?\n/).length > USER_COLLAPSE_MAX_LINES;
+}
+
+type ProcessActivityItem = Extract<ActivityItem, { type: 'reasoning' | 'tool' }>;
+type ActivityRenderBlock =
+  | { kind: 'text'; id: string; text: string }
+  | { kind: 'process'; id: string; items: ProcessActivityItem[] };
+
+function groupAssistantActivity(items: ActivityItem[]): ActivityRenderBlock[] {
+  const blocks: ActivityRenderBlock[] = [];
+  for (const item of items) {
+    if (item.type === 'text') {
+      if (!item.text.trim()) continue;
+      blocks.push({ kind: 'text', id: item.id, text: item.text });
+      continue;
+    }
+    if (item.type === 'reasoning' && !item.text.trim()) continue;
+    const previous = blocks.at(-1);
+    if (previous && previous.kind === 'process') {
+      previous.items.push(item);
+    } else {
+      blocks.push({ kind: 'process', id: `proc-${item.id}`, items: [item] });
+    }
+  }
+  return blocks;
+}
 
 export default function AiAssistant({
   assistant, floating, language, theme = 'dark', title, emptyTitle, emptyDescription, contextTitle, contextMeta, imageInsertAction, classifyGalleryImage,
@@ -71,6 +107,9 @@ export default function AiAssistant({
   const [showSessions, setShowSessions] = useState(false);
   const [showToolsPanel, setShowToolsPanel] = useState(false);
   const [activePlaceholder, setActivePlaceholder] = useState<{ entryId: string; key: string; showFullSent?: boolean } | null>(null);
+  const [expandedUserEntries, setExpandedUserEntries] = useState<Record<string, boolean>>({});
+  const [processGroupOverrides, setProcessGroupOverrides] = useState<Record<string, boolean>>({});
+  const prevBusyEntryIdRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState('');
   const promptRef = useRef(prompt);
   promptRef.current = prompt;
@@ -94,7 +133,29 @@ export default function AiAssistant({
   }, [selectedImage?.src]);
   useEffect(() => {
     setActivePlaceholder(null);
+    setExpandedUserEntries({});
+    setProcessGroupOverrides({});
   }, [assistant.activeSessionId]);
+
+  const activeStreamingEntryId = assistant.busy && assistant.entries.at(-1)?.role === 'assistant'
+    ? assistant.entries.at(-1)!.id
+    : null;
+
+  useEffect(() => {
+    const previous = prevBusyEntryIdRef.current;
+    if (previous && previous !== activeStreamingEntryId) {
+      setProcessGroupOverrides(current => {
+        const prefix = `${previous}:`;
+        if (!Object.keys(current).some(key => key.startsWith(prefix))) return current;
+        const next: Record<string, boolean> = {};
+        for (const [key, value] of Object.entries(current)) {
+          if (!key.startsWith(prefix)) next[key] = value;
+        }
+        return next;
+      });
+    }
+    prevBusyEntryIdRef.current = activeStreamingEntryId;
+  }, [activeStreamingEntryId]);
 
   const english = language === 'en';
   const controlsDisabled = assistant.busy || assistant.loading || assistant.saving || Boolean(assistant.loadError);
@@ -226,10 +287,7 @@ export default function AiAssistant({
     }
   }, [assistant.confirmation]);
 
-  useEffect(() => { if (!open) assistant.stop('panel_closed'); }, [open]);
-
   const close = () => {
-    assistant.stop('panel_closed');
     setOpen(false);
   };
 
@@ -544,8 +602,12 @@ export default function AiAssistant({
               type="button"
               className="cf-ai-icon cf-ai-icon-close"
               onClick={close}
-              title={label('关闭', 'Close')}
-              aria-label={label('关闭', 'Close')}
+              title={
+                assistant.busy
+                  ? label('隐藏面板（继续后台生成）', 'Hide panel (generation continues)')
+                  : label('隐藏面板', 'Hide panel')
+              }
+              aria-label={label('隐藏面板', 'Hide panel')}
             >
               <X size={18} />
             </button>
@@ -824,6 +886,123 @@ export default function AiAssistant({
                         ...(hasContent ? [{ id: `${entry.id}-content`, type: 'text' as const, text: entry.content }] : [])
                       ];
 
+                      const isStreamingEntry = activeStreamingEntryId === entry.id;
+                      const renderUserTextBubble = (text: string, key: string) => {
+                        const displayText = entry.rawContent ?? text;
+                        const segments = entry.placeholders?.length
+                          ? tokenizePlaceholders(displayText, entry.placeholders)
+                          : null;
+                        const collapsible = shouldCollapseUserText(displayText);
+                        const expanded = Boolean(expandedUserEntries[entry.id]);
+                        const collapsed = collapsible && !expanded;
+                        return (
+                          <div className={`cf-ai-message-bubble${collapsible ? ' is-collapsible' : ''}`} key={key}>
+                            <div className={`cf-ai-user-body${collapsed ? ' is-collapsed' : ''}`}>
+                              {segments ? (
+                                <p className="cf-ai-user-text">
+                                  {segments.map((segment, segIndex) => {
+                                    if (segment.type === 'text') {
+                                      return <span key={`${entry.id}-seg-${segIndex}`}>{segment.text}</span>;
+                                    }
+                                    const isSelected = activePlaceholder?.entryId === entry.id && activePlaceholder.key === segment.key;
+                                    return (
+                                      <button
+                                        key={`${entry.id}-ph-${segIndex}`}
+                                        type="button"
+                                        className={`cf-ai-placeholder-chip ${isSelected ? 'is-active' : ''} ${!segment.snapshot.resolved ? 'is-unresolved' : ''}`}
+                                        aria-expanded={isSelected}
+                                        title={label(
+                                          `点击查看「${segment.key}」发送时的内容快照`,
+                                          `Click to inspect snapshot of "${segment.key}" at send time`
+                                        )}
+                                        onClick={() =>
+                                          setActivePlaceholder(prev =>
+                                            prev && prev.entryId === entry.id && prev.key === segment.key
+                                              ? null
+                                              : { entryId: entry.id, key: segment.key }
+                                          )
+                                        }
+                                      >
+                                        <Braces size={11} aria-hidden="true" />
+                                        <span>{segment.token}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </p>
+                              ) : (
+                                <p>{displayText}</p>
+                              )}
+                            </div>
+                            {collapsible && (
+                              <button
+                                type="button"
+                                className="cf-ai-user-toggle"
+                                aria-expanded={expanded}
+                                onClick={() =>
+                                  setExpandedUserEntries(prev => ({ ...prev, [entry.id]: !prev[entry.id] }))
+                                }
+                              >
+                                {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                <span>{expanded ? label('收起内容', 'Collapse') : label('展开全部', 'Expand')}</span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      };
+
+                      const renderProcessStep = (item: ProcessActivityItem, autoOpenSingleTool: boolean) => {
+                        if (item.type === 'reasoning') {
+                          if (!item.text.trim()) return null;
+                          return (
+                            <details className="cf-ai-reasoning" key={item.id}>
+                              <summary><Brain size={13} />{label('思考过程', 'Reasoning')}</summary>
+                              <p>{item.text}</p>
+                            </details>
+                          );
+                        }
+                        const tool = entry.tools?.find(candidate => candidate.id === item.toolId);
+                        if (!tool) return null;
+                        const imageModel = imageModelForTool(tool);
+                        return (
+                          <details className="cf-ai-tool" key={item.id} open={Boolean(tool.image) || autoOpenSingleTool}>
+                            <summary>
+                              {tool.status === 'running' ? (
+                                <LoaderCircle size={14} className="cf-ai-spin text-amber-400" />
+                              ) : tool.status === 'error' ? (
+                                <CircleAlert size={14} className="cf-ai-error" />
+                              ) : (
+                                <CheckCircle2 size={14} className="text-emerald-400" />
+                              )}
+                              <span>{getToolDisplayName(tool.name)}</span>
+                              {imageModel && <span className="cf-ai-tool-model" title={imageModel.modelId}>{imageModel.label}</span>}
+                              <ToolDuration tool={tool} english={english} />
+                              <span className={`cf-ai-tool-badge ${tool.status}`} title={tool.durationMs === undefined ? undefined : `${label('工具总耗时', 'Total tool elapsed time')}: ${(tool.durationMs / 1000).toFixed(1)}s`}>
+                                {tool.status === 'running'
+                                  ? tool.name === 'generate_image' ? label('等待生成结果', 'Waiting') : label('执行中', 'Running')
+                                  : tool.status === 'error'
+                                    ? label('失败', 'Failed')
+                                    : label('完成', 'Done')}
+                              </span>
+                            </summary>
+                            <div className="cf-ai-tool-section-label">{label('请求参数', 'Request Arguments')}</div>
+                            <pre>{tool.arguments}</pre>
+                            <div className="cf-ai-tool-section-label">{label('执行结果', 'Execution Result')}</div>
+                            <pre>{tool.result || label('等待执行结果...', 'Waiting for result...')}</pre>
+                            {tool.image && (
+                              <button
+                                type="button"
+                                onClick={() => void openStoredImage(tool.image!)}
+                                className="cf-ai-preview-link"
+                                title={label('点击查看预览图', 'Click to view preview')}
+                              >
+                                <ImageIcon size={13} />
+                                <span>{tool.image.name}</span>
+                              </button>
+                            )}
+                          </details>
+                        );
+                      };
+
                       return (
                         <article key={entry.id} className={`cf-ai-message cf-ai-${entry.role}`}>
                           <div className="cf-ai-message-header">
@@ -831,103 +1010,119 @@ export default function AiAssistant({
                               {entry.role === 'user' ? label('你', 'You') : title}
                             </span>
                           </div>
-                          {activity.map(item => {
-                            if (item.type === 'reasoning') {
-                              if (!item.text.trim()) return null;
-                              return <details className="cf-ai-reasoning" key={item.id}>
-                                <summary><Brain size={13} />{label('思考过程', 'Reasoning')}</summary>
-                                <p>{item.text}</p>
-                              </details>;
-                            }
-                            if (item.type === 'text') {
-                              if (!item.text.trim()) return null;
-                              const displayText = entry.role === 'user' ? (entry.rawContent ?? item.text) : item.text;
-                              const segments = entry.role === 'user' && entry.placeholders?.length
-                                ? tokenizePlaceholders(displayText, entry.placeholders)
-                                : null;
-                              return (
-                                <div className="cf-ai-message-bubble" key={item.id}>
-                                  {entry.role === 'assistant' ? (
-                                    renderMarkdown(item.text)
-                                  ) : segments ? (
-                                    <p className="cf-ai-user-text">
-                                      {segments.map((segment, segIndex) => {
-                                        if (segment.type === 'text') {
-                                          return <span key={`${entry.id}-seg-${segIndex}`}>{segment.text}</span>;
-                                        }
-                                        const isSelected = activePlaceholder?.entryId === entry.id && activePlaceholder.key === segment.key;
-                                        return (
-                                          <button
-                                            key={`${entry.id}-ph-${segIndex}`}
-                                            type="button"
-                                            className={`cf-ai-placeholder-chip ${isSelected ? 'is-active' : ''} ${!segment.snapshot.resolved ? 'is-unresolved' : ''}`}
-                                            aria-expanded={isSelected}
-                                            title={label(
-                                              `点击查看「${segment.key}」发送时的内容快照`,
-                                              `Click to inspect snapshot of "${segment.key}" at send time`
-                                            )}
-                                            onClick={() =>
-                                              setActivePlaceholder(prev =>
-                                                prev && prev.entryId === entry.id && prev.key === segment.key
-                                                  ? null
-                                                  : { entryId: entry.id, key: segment.key }
-                                              )
-                                            }
-                                          >
-                                            <Braces size={11} aria-hidden="true" />
-                                            <span>{segment.token}</span>
-                                          </button>
-                                        );
-                                      })}
-                                    </p>
-                                  ) : (
-                                    <p>{displayText}</p>
-                                  )}
-                                </div>
-                              );
-                            }
-                            const tool = entry.tools?.find(candidate => candidate.id === item.toolId);
-                            if (!tool) return null;
-                            const imageModel = imageModelForTool(tool);
-                            return (
-                              <details className="cf-ai-tool" key={item.id} open={Boolean(tool.image)}>
-                                <summary>
-                                  {tool.status === 'running' ? (
-                                    <LoaderCircle size={14} className="cf-ai-spin text-amber-400" />
-                                  ) : tool.status === 'error' ? (
-                                    <CircleAlert size={14} className="cf-ai-error" />
-                                  ) : (
-                                    <CheckCircle2 size={14} className="text-emerald-400" />
-                                  )}
-                                  <span>{getToolDisplayName(tool.name)}</span>
-                                  {imageModel && <span className="cf-ai-tool-model" title={imageModel.modelId}>{imageModel.label}</span>}
-                                  <ToolDuration tool={tool} english={english} />
-                                  <span className={`cf-ai-tool-badge ${tool.status}`} title={tool.durationMs === undefined ? undefined : `${label('工具总耗时', 'Total tool elapsed time')}: ${(tool.durationMs / 1000).toFixed(1)}s`}>
-                                    {tool.status === 'running'
-                                      ? tool.name === 'generate_image' ? label('等待生成结果', 'Waiting') : label('执行中', 'Running')
-                                      : tool.status === 'error'
-                                        ? label('失败', 'Failed')
-                                        : label('完成', 'Done')}
-                                  </span>
-                                </summary>
-                                <div className="cf-ai-tool-section-label">{label('请求参数', 'Request Arguments')}</div>
-                                <pre>{tool.arguments}</pre>
-                                <div className="cf-ai-tool-section-label">{label('执行结果', 'Execution Result')}</div>
-                                <pre>{tool.result || label('等待执行结果...', 'Waiting for result...')}</pre>
-                                {tool.image && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void openStoredImage(tool.image!)}
-                                    className="cf-ai-preview-link"
-                                    title={label('点击查看预览图', 'Click to view preview')}
+                          {entry.role === 'user'
+                            ? activity.map(item =>
+                                item.type === 'text' && item.text.trim()
+                                  ? renderUserTextBubble(item.text, item.id)
+                                  : null
+                              )
+                            : groupAssistantActivity(activity).map(block => {
+                                if (block.kind === 'text') {
+                                  return (
+                                    <div className="cf-ai-message-bubble" key={block.id}>
+                                      {renderMarkdown(block.text)}
+                                    </div>
+                                  );
+                                }
+                                const resolvedTools = block.items
+                                  .filter((step): step is Extract<ProcessActivityItem, { type: 'tool' }> => step.type === 'tool')
+                                  .map(step => entry.tools?.find(candidate => candidate.id === step.toolId))
+                                  .filter((tool): tool is NonNullable<typeof tool> => Boolean(tool));
+                                const reasoningCount = block.items.filter(step => step.type === 'reasoning').length;
+                                const toolCount = resolvedTools.length;
+                                const shouldWrap = toolCount >= 1 || block.items.length > 1;
+
+                                if (!shouldWrap) {
+                                  return block.items.map(step => renderProcessStep(step, false));
+                                }
+
+                                const groupKey = `${entry.id}:${block.id}`;
+                                const isProcessOpen = processGroupOverrides[groupKey] ?? isStreamingEntry;
+                                const hasRunningTool = resolvedTools.some(tool => tool.status === 'running');
+                                const hasErrorTool = resolvedTools.some(tool => tool.status === 'error');
+                                const imageCount = resolvedTools.filter(tool => Boolean(tool.image)).length;
+                                const totalDurationMs = resolvedTools.reduce((sum, tool) => sum + (tool.durationMs || 0), 0);
+
+                                const summaryTitle = (() => {
+                                  if (isStreamingEntry && hasRunningTool) {
+                                    return reasoningCount > 0
+                                      ? label(`思考与执行中 · ${toolCount} 次工具调用`, `Reasoning & ${toolCount} tool ${toolCount === 1 ? 'call' : 'calls'}`)
+                                      : label(`正在执行工具 · ${toolCount} 步`, `Running ${toolCount} tool ${toolCount === 1 ? 'step' : 'steps'}`);
+                                  }
+                                  if (reasoningCount > 0 && toolCount > 0) {
+                                    return label(
+                                      `思考与 ${toolCount} 次工具调用`,
+                                      `Reasoning & ${toolCount} tool ${toolCount === 1 ? 'call' : 'calls'}`
+                                    );
+                                  }
+                                  if (toolCount === 1) {
+                                    return label(
+                                      `工具调用 · ${getToolDisplayName(resolvedTools[0].name)}`,
+                                      `Tool · ${getToolDisplayName(resolvedTools[0].name)}`
+                                    );
+                                  }
+                                  if (toolCount > 1) {
+                                    return label(
+                                      `执行过程 · ${toolCount} 次工具调用`,
+                                      `Process · ${toolCount} tool calls`
+                                    );
+                                  }
+                                  return label(
+                                    `${reasoningCount} 段思考过程`,
+                                    `${reasoningCount} reasoning steps`
+                                  );
+                                })();
+
+                                return (
+                                  <div
+                                    className={`cf-ai-process-group${isProcessOpen ? ' is-open' : ''}${isStreamingEntry ? ' is-active' : ''}`}
+                                    key={block.id}
                                   >
-                                    <ImageIcon size={13} />
-                                    <span>{tool.image.name}</span>
-                                  </button>
-                                )}
-                              </details>
-                            );
-                          })}
+                                    <button
+                                      type="button"
+                                      className="cf-ai-process-toggle"
+                                      aria-expanded={isProcessOpen}
+                                      onClick={() =>
+                                        setProcessGroupOverrides(prev => ({
+                                          ...prev,
+                                          [groupKey]: !(prev[groupKey] ?? isStreamingEntry)
+                                        }))
+                                      }
+                                    >
+                                      {isStreamingEntry && hasRunningTool ? (
+                                        <LoaderCircle size={13} className="cf-ai-spin cf-ai-process-icon is-running" />
+                                      ) : hasErrorTool ? (
+                                        <CircleAlert size={13} className="cf-ai-process-icon is-error" />
+                                      ) : (
+                                        <CheckCircle2 size={13} className="cf-ai-process-icon is-done" />
+                                      )}
+                                      <span className="cf-ai-process-summary">{summaryTitle}</span>
+                                      {imageCount > 0 && (
+                                        <span className="cf-ai-process-meta">
+                                          <ImageIcon size={11} />
+                                          <span>{imageCount}</span>
+                                        </span>
+                                      )}
+                                      {totalDurationMs > 0 && !hasRunningTool && (
+                                        <span className="cf-ai-process-duration">{`${(totalDurationMs / 1000).toFixed(1)}s`}</span>
+                                      )}
+                                      <ChevronDown
+                                        size={14}
+                                        className={`cf-ai-process-chevron${isProcessOpen ? ' is-open' : ''}`}
+                                      />
+                                    </button>
+                                    {isProcessOpen && (
+                                      <div className="cf-ai-process-body">
+                                        <div className="cf-ai-process-steps">
+                                          {block.items.map(step =>
+                                            renderProcessStep(step, block.items.length === 1 && toolCount === 1 && !isStreamingEntry)
+                                          )}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
                           {entry.role === 'user' && activePlaceholder?.entryId === entry.id && (() => {
                             const snapshot = entry.placeholders?.find(item => item.key === activePlaceholder.key);
                             if (!snapshot) return null;
