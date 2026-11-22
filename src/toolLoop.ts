@@ -16,6 +16,7 @@ export interface ToolLoopOptions<Item, Call extends ToolCall> {
   onText: (text: string) => void;
   onHistory?: (input: Item[]) => void;
   onLimit?: () => void;
+  shouldYield?: () => boolean;
   cancelledMessage: string;
   limitMessage: string;
 }
@@ -41,6 +42,7 @@ export async function runToolLoop<Item, Call extends ToolCall>(options: ToolLoop
     options.onHistory?.(structuredClone(input));
     signal.throwIfAborted();
     if (cancelled) return options.cancelledMessage;
+    if (options.shouldYield?.()) return response.content;
     if (!response.calls.length) return response.content;
   }
   options.onLimit?.();

@@ -63,3 +63,17 @@ test('unlimited loop remains cancellable', async () => {
   await expect(run).rejects.toThrow('stopped');
   expect(rounds).toBe(3);
 });
+
+test('yields only after every tool result is in history', async () => {
+  const input: Item[] = [];
+  const history: Item[][] = [];
+  let requests = 0;
+  await runToolLoop<Item, Call>({ input, signal: signal(), maxRounds: 3,
+    request: async () => { requests++; return { content: '', streamedText: '', output: [{ type: 'call', value: 'first' }, { type: 'call', value: 'second' }], calls: [{ call_id: '1', name: 'first' }, { call_id: '2', name: 'second' }], unsupportedOutput: false }; },
+    execute: async call => ({ output: { type: 'result', value: call.name }, cancelled: false }),
+    assistantMessage: value => ({ type: 'message', value }), onText: () => {}, onHistory: value => history.push(value), shouldYield: () => true,
+    cancelledMessage: 'cancelled', limitMessage: 'limit'
+  });
+  expect(requests).toBe(1);
+  expect(history[0].map(item => item.value)).toEqual(['first', 'second', 'first', 'second']);
+});

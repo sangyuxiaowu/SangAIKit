@@ -8,6 +8,73 @@ import { AiAssistant, AiSettings, DEFAULT_SETTINGS, createBrowserAiStore, create
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('disables the built-in message queue by default', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  let release: () => void;
+  const runner: AssistantRunner = async () => { await new Promise<void>(resolve => { release = resolve; }); };
+  const root = createRoot(document.createElement('div'));
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness() { assistant = useAssistant(runner, storage); return null; }
+  try {
+    await act(async () => { root.render(<Harness />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('ignored'); });
+    expect(assistant!.messageQueueEnabled).toBe(false);
+    expect(assistant!.queuedMessages).toEqual([]);
+    await act(async () => { release!(); await running!; });
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', '']);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('finishes already queued messages after the queue is disabled', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  let release: () => void;
+  const runner: AssistantRunner = async (entries, events) => {
+    if (entries.length === 1) await new Promise<void>(resolve => { release = resolve; });
+    events.onText('answer');
+  };
+  const root = createRoot(document.createElement('div'));
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness({ enabled }: { enabled: boolean }) { assistant = useAssistant(runner, storage, { messageQueue: enabled }); return null; }
+  try {
+    await act(async () => { root.render(<Harness enabled />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('queued'); root.render(<Harness enabled={false} />); });
+    expect(assistant!.messageQueueEnabled).toBe(false);
+    await act(async () => { release!(); await running!; });
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'answer', 'queued', 'answer']);
+    expect(assistant!.queuedMessages).toEqual([]);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('queues messages in order and sends them together after the current run', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  let release: (() => void) | undefined;
+  const runner: AssistantRunner = async (entries, events) => {
+    if (entries.length === 1) await new Promise<void>(resolve => { release = resolve; });
+    events.onText('answer');
+  };
+  const root = createRoot(document.createElement('div'));
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness() { assistant = useAssistant(runner, storage, { messageQueue: true }); return null; }
+  try {
+    await act(async () => { root.render(<Harness />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('one'); await assistant!.send('remove'); await assistant!.send('two'); });
+    expect(assistant!.queuedMessages?.map(item => item.prompt)).toEqual(['one', 'remove', 'two']);
+    await act(async () => { assistant!.removeQueuedMessage?.(assistant!.queuedMessages![1].id); });
+    await act(async () => { release!(); await running!; });
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'answer', 'one\ntwo', 'answer']);
+    expect(assistant!.queuedMessages).toEqual([]);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('persists sessions, streams tool activity, and regenerates a tool reply on request', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const saved: { current: AssistantSnapshot | null } = { current: null };
@@ -417,5 +484,197 @@ it('shows regeneration by default only on the last assistant reply and honors a 
     controller.canRegenerate = true;
     await act(async () => render());
     expect(host.querySelectorAll('[aria-label="Regenerate (Redo)"]')).toHaveLength(1);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('shows queued messages and restores them when stopping', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  const runner: AssistantRunner = async (_entries, events) => {
+    await new Promise<void>(resolve => events.signal.addEventListener('abort', () => resolve(), { once: true }));
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness() {
+    assistant = useAssistant(runner, storage, { messageQueue: true });
+    return <AiAssistant assistant={assistant} floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+      open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+      active={{ model: { supportsVision: false } }} quickSnippets={[]}
+      loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined}
+      renderMarkdown={content => content} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null} />;
+  }
+  try {
+    await act(async () => { root.render(<Harness />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('one'); await assistant!.send('remove'); await assistant!.send('two'); });
+    expect(host.querySelectorAll('.cf-ai-queued-message')).toHaveLength(3);
+    await act(async () => { host.querySelectorAll<HTMLButtonElement>('[aria-label="Remove queued message"]')[1].click(); });
+    const textarea = host.querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'draft');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('button[title="Send message (Ctrl+Enter)"]')).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[title="Stop"]')!.click(); await running!; });
+    expect(textarea.value).toBe('one\ntwo');
+    expect(host.querySelectorAll('.cf-ai-queued-message')).toHaveLength(0);
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});
+
+it('keeps unsent queues associated with their original session', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  const runner: AssistantRunner = async (_entries, events) => {
+    await new Promise<void>(resolve => events.signal.addEventListener('abort', () => resolve(), { once: true }));
+  };
+  const root = createRoot(document.createElement('div'));
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness() { assistant = useAssistant(runner, storage, { messageQueue: true }); return null; }
+  try {
+    await act(async () => { root.render(<Harness />); });
+    const first = assistant!.activeSessionId!;
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('queued'); assistant!.stop('panel_closed'); await running!; });
+    await act(async () => { await assistant!.newSession(); });
+    expect(assistant!.queuedMessages).toEqual([]);
+    await act(async () => { await assistant!.selectSession(first); });
+    expect(assistant!.queuedMessages?.map(item => item.prompt)).toEqual(['queued']);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('returns a reserved queue when stopped during placeholder resolution', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  let releaseFirst: () => void;
+  let releasePlaceholder: (value: string) => void;
+  let placeholderStarted: () => void;
+  const started = new Promise<void>(resolve => { placeholderStarted = resolve; });
+  const runner: AssistantRunner = async (entries, events) => {
+    if (entries.length === 1) await new Promise<void>(resolve => { releaseFirst = resolve; });
+    events.onText('answer');
+  };
+  const root = createRoot(document.createElement('div'));
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness() {
+    assistant = useAssistant(runner, storage, { messageQueue: true, placeholders: { items: [{ key: 'name' }], resolve: async () => {
+      placeholderStarted();
+      return await new Promise<string>(resolve => { releasePlaceholder = resolve; });
+    } } });
+    return null;
+  }
+  try {
+    await act(async () => { root.render(<Harness />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('{{name}}'); releaseFirst!(); await started; });
+    let recovered: ReturnType<NonNullable<AssistantController['takeQueuedMessages']>> = [];
+    await act(async () => { recovered = assistant!.takeQueuedMessages!(); assistant!.stop(); releasePlaceholder!('resolved'); await running!; });
+    expect(recovered.map(item => item.prompt)).toEqual(['{{name}}']);
+    expect(assistant!.queuedMessages).toEqual([]);
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'answer']);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('preserves queued messages and the draft when the queue is disabled during a run', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  const runner: AssistantRunner = async (_entries, events) => {
+    await new Promise<void>(resolve => events.signal.addEventListener('abort', () => resolve(), { once: true }));
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness({ enabled }: { enabled: boolean }) {
+    assistant = useAssistant(runner, storage, { messageQueue: enabled });
+    return <AiAssistant assistant={assistant} floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+      open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+      active={{ model: { supportsVision: false } }} quickSnippets={[]}
+      loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined}
+      renderMarkdown={content => content} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null} />;
+  }
+  try {
+    await act(async () => { root.render(<Harness enabled />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('queued'); });
+    const textarea = host.querySelector('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'draft');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { root.render(<Harness enabled={false} />); });
+    expect(textarea.disabled).toBe(false);
+    expect(host.querySelector<HTMLButtonElement>('button[title="Stop"]')).not.toBeNull();
+    await act(async () => { await assistant!.send('ignored'); });
+    expect(assistant!.queuedMessages?.map(item => item.prompt)).toEqual(['queued']);
+    await act(async () => { host.querySelector<HTMLButtonElement>('button[title="Stop"]')!.click(); await running!; });
+    expect(textarea.value).toBe('queued\ndraft');
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('allows editing a draft but blocks submission while the queue is disabled', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  let finishLoading: () => void;
+  const storage: AssistantStorage = { load: async () => { await new Promise<void>(resolve => { finishLoading = resolve; }); return null; }, save: async () => {} };
+  let release: () => void;
+  const runner: AssistantRunner = async (entries, events) => {
+    if (entries.length === 1) await new Promise<void>(resolve => { release = resolve; });
+    events.onText('answer');
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness() {
+    assistant = useAssistant(runner, storage);
+    return <AiAssistant assistant={assistant} floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+      open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+      active={{ model: { supportsVision: false } }} quickSnippets={[]}
+      loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined}
+      renderMarkdown={content => content} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null} />;
+  }
+  try {
+    await act(async () => { root.render(<Harness />); });
+    const textarea = host.querySelector('textarea')!;
+    expect(assistant!.loading).toBe(true);
+    expect(textarea.disabled).toBe(false);
+    await act(async () => { finishLoading!(); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    expect(textarea.disabled).toBe(false);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'next draft');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+      host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(textarea.value).toBe('next draft');
+    expect(host.querySelector('button[title="Stop"]')).not.toBeNull();
+    expect(assistant!.queuedMessages).toEqual([]);
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', '']);
+    await act(async () => { release!(); await running!; });
+    expect(textarea.value).toBe('next draft');
+    expect(host.querySelector('button[title="Send message (Ctrl+Enter)"]')).not.toBeNull();
+    await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'answer', 'next draft', 'answer']);
   } finally { await act(async () => root.unmount()); }
 });

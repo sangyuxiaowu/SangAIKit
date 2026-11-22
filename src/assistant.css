@@ -958,6 +958,37 @@
   flex-shrink: 0;
 }
 
+.cf-ai-queued-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 8px auto;
+  padding: 8px 10px;
+  max-width: 90%;
+  border: 1px dashed #64748b;
+  border-radius: 6px;
+  color: inherit;
+}
+
+.cf-ai-queued-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cf-ai-queued-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  opacity: .7;
+}
+
+.cf-ai-queued-message button {
+  flex: none;
+  padding: 2px;
+  cursor: pointer;
+}
+
 .cf-ai-messages::-webkit-scrollbar {
   display: none;
 }

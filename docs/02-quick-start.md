@@ -79,6 +79,34 @@ const runner: AssistantRunner = async (messages, events) => {
 
 ---
 
+## 自定义会话控制器
+
+`AiAssistant` 的 `assistant` 属性接受 `AssistantController`。宿主可以使用上面的 `useAssistant(runner, storage)` 管理会话，仅自定义存储和模型执行；也可以完全自行实现控制器，由自己的状态管理系统负责会话、请求和持久化。后者应通过 React 状态订阅或 Hook 在数据变化时重新渲染，并提供符合 `AssistantController` 类型的对象：
+
+```tsx
+import { AiAssistant, type AssistantController } from 'sang-ai-kit';
+
+function HostAssistant() {
+  const assistant: AssistantController = useHostAssistantController();
+  return <AiAssistant assistant={assistant} {...assistantViewProps} />;
+}
+```
+
+`useHostAssistantController` 和 `assistantViewProps` 由宿主实现；完整视图属性见下方接入示例。控制器的必填字段和方法以导出的 `AssistantController` 类型为准，主要职责如下：
+
+| 字段或方法 | 宿主职责 |
+| --- | --- |
+| `entries`、`sessions`、`activeSessionId` | 提供当前会话消息、会话列表及活动会话 ID；保持消息、工具活动与模型历史一致。 |
+| `busy`、`loading`、`saving`、错误状态 | 反映请求、读取、保存和错误状态，供界面启停控件及显示错误。 |
+| `send`、`stop`、`retry`、`regenerate` | 发送消息和附件、停止请求以及处理重试和重新生成；提交前 `send` 抛错时界面恢复草稿。`stop` 的 `panel_closed` 来源表示面板关闭。 |
+| `newSession`、`selectSession`、`renameSession`、`deleteSession` | 管理会话；具体存储、并发保护及删除操作由宿主负责。 |
+| `confirmation`、`clearExecutionError` | 提供确认对话状态和清除执行错误的操作；不需要确认时设为 `null`。 |
+| 可选的图片、工具和分叉相关方法 | 根据宿主能力实现 `deleteImages`、`insertImage`、`setSessionTools` 等；分叉通过视图的 `onFork` 接入。 |
+
+自定义控制器不需要实现队列；缺少 `takeQueuedMessages` 时，生成期间仍可编辑草稿，但不能发送。若支持队列，应提供 `queuedMessages`、`removeQueuedMessage` 和 `takeQueuedMessages`，并在 `send` 中按会话维护队列；`takeQueuedMessages` 应同步移除并返回未发送项，供手动停止时恢复文字和附件。可通过 `messageQueueEnabled: false` 暂时禁止新的排队发送，同时继续提供取回方法以保留已有队列。未指定该字段时，界面根据是否提供 `takeQueuedMessages` 判断队列能力。宿主还需负责工具批次安全交接、错误和关闭时的队列策略及持久化。内置控制器的开启方式和交接规则见[生成期间排队发送](./03-features-and-tools.md#生成期间排队发送)。
+
+---
+
 ## 完整客户端功能接入架构
 
 在完整接入模式下，推荐组合使用以下核心原语：

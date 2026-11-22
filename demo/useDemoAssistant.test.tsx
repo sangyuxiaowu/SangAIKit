@@ -7,7 +7,62 @@ import 'fake-indexeddb/auto';
 import { AiSettings, DEFAULT_SETTINGS, createEndpoint, createImageModel, createModel, normalizeConfig, resolveSelection, type AiConfig, type AssistantController } from '../src';
 import { forkDemoConversation, loadDemoImage, useDemoAssistant } from './useDemoAssistant';
 
-afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+it('yields the local demo after its simulated tool batch', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers();
+  const endpoint = createEndpoint('custom');
+  endpoint.id = 'local-demo';
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '' };
+  let assistant: ReturnType<typeof useDemoAssistant>;
+  function Harness() { assistant = useDemoAssistant(config); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('queued'); await vi.advanceTimersByTimeAsync(350); });
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', '', 'queued', '']);
+    expect(assistant!.entries[1].tools?.[0].status).toBe('success');
+    expect(assistant!.entries[1].activity?.map(item => item.type)).toEqual(['tool']);
+    await act(async () => { await vi.runAllTimersAsync(); await running!; });
+    expect(assistant!.entries[3].content).toContain('queued');
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('interrupts a completed message and sends the queued input with its history', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let stream: ReadableStreamDefaultController<Uint8Array>;
+  let ready: () => void;
+  const started = new Promise<void>(resolve => { ready = resolve; });
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_target: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    if (requests.length === 1) return new Response(new ReadableStream<Uint8Array>({ start(controller) { stream = controller; ready(); } }), { headers: { 'Content-Type': 'text/event-stream' } });
+    return new Response('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"next"}]}]}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  }));
+  const endpoint = createEndpoint('openai');
+  endpoint.endpoint = 'https://example.com/v1';
+  endpoint.apiKey = 'test';
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '' };
+  let assistant: ReturnType<typeof useDemoAssistant>;
+  function Harness() { assistant = useDemoAssistant(config); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); await started; });
+    await act(async () => { await assistant!.send('queued'); });
+    const message = { type: 'message', id: 'm1', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'partial' }] };
+    const output = [{ type: 'response.output_text.delta', delta: 'partial' }, { type: 'response.output_item.done', output_index: 0, item: message }];
+    await act(async () => { stream!.enqueue(new TextEncoder().encode(output.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))); await running!; });
+    expect(requests).toHaveLength(2);
+    expect((requests[1].input as Array<{ role?: string }>).map(item => item.role)).toEqual(['user', 'assistant', 'user']);
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'partial', 'queued', 'next']);
+    expect(assistant!.sessions[0].requests[0].status).toBe('aborted');
+  } finally { await act(async () => root.unmount()); }
+});
 
 it('keeps settings thinking switches and the current model state in sync', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -260,4 +315,42 @@ it('allows regeneration of the default local demo reply with its simulated tool'
     expect(assistant!.entries[1].content).toContain('Test');
     expect(assistant!.entries[1].tools?.[0].name).toBe('demo_context');
   } finally { await act(async () => root.unmount()); vi.useRealTimers(); }
+});
+
+it('waits for all tools in a batch before sending the queued input', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let releaseTool: () => void;
+  let toolStarted: () => void;
+  const started = new Promise<void>(resolve => { toolStarted = resolve; });
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_target: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    const output = requests.length === 1
+      ? [{ type: 'function_call', call_id: 'a', name: 'first_tool', arguments: '{}' }, { type: 'function_call', call_id: 'b', name: 'second_tool', arguments: '{}' }]
+      : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] }];
+    return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  }));
+  const endpoint = createEndpoint('openai');
+  endpoint.endpoint = 'https://example.com/v1';
+  endpoint.apiKey = 'test';
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '' };
+  let assistant: ReturnType<typeof useDemoAssistant>;
+  function Harness() { assistant = useDemoAssistant(config, undefined, undefined, undefined, { hostTools: [
+    { name: 'first_tool', description: 'First', parameters: { type: 'object', properties: {} }, execute: async () => { toolStarted(); await new Promise<void>(resolve => { releaseTool = resolve; }); return 'first'; } },
+    { name: 'second_tool', description: 'Second', parameters: { type: 'object', properties: {} }, execute: async () => 'second' }
+  ] }); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('first'); await started; });
+    await act(async () => { await assistant!.send('queued'); });
+    expect(requests).toHaveLength(1);
+    await act(async () => { releaseTool!(); await running!; });
+    expect(requests).toHaveLength(2);
+    const input = requests[1].input as Array<{ type?: string; role?: string; call_id?: string }>;
+    expect(input.map(item => item.type || item.role)).toEqual(['user', 'function_call', 'function_call', 'function_call_output', 'function_call_output', 'user']);
+    expect(input.filter(item => item.type === 'function_call_output').map(item => item.call_id)).toEqual(['a', 'b']);
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', '', 'queued', 'done']);
+  } finally { await act(async () => root.unmount()); }
 });

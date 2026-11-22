@@ -112,7 +112,7 @@ export interface ComposerController {
   setSelection: (start: number, end?: number) => void;
   /** Trigger sending the current input (or an override prompt) */
   submit: (overridePrompt?: string) => void;
-  /** Whether input controls are currently disabled */
+  /** Whether sending is currently disabled */
   disabled: boolean;
   /** Active UI language */
   language: 'zh' | 'en';
@@ -123,6 +123,12 @@ export interface ComposerController {
 export interface ImageUpload {
   image: SessionImage & { type: 'image/png' | 'image/jpeg' | 'image/webp' };
   blob: Blob;
+}
+
+export interface QueuedMessage {
+  id: string;
+  prompt: string;
+  attachments: ImageUpload[];
 }
 
 export interface AssistantController {
@@ -138,6 +144,10 @@ export interface AssistantController {
   executionError: { message: string } | null;
   confirmation: { message: string; resolve: (accepted: boolean) => void } | null;
   canRegenerate?: boolean;
+  messageQueueEnabled?: boolean;
+  queuedMessages?: QueuedMessage[];
+  removeQueuedMessage?: (id: string) => void;
+  takeQueuedMessages?: () => QueuedMessage[];
   send: (prompt: string, attachments?: ImageUpload[]) => Promise<void>;
   stop: (source?: 'user_stop' | 'panel_closed') => void;
   newSession: (options?: StartSessionOptions) => Promise<string | void>;

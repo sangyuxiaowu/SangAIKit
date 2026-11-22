@@ -31,3 +31,31 @@ test('stops when aborted', async () => {
   controller.abort(new Error('stopped'));
   await expect(readResponse(events([{ type: 'response.output_text.delta', delta: 'ignored' }]), () => {}, controller.signal)).rejects.toThrow('stopped');
 });
+
+test('can yield after a completed message while preserving output order', async () => {
+  const message = { type: 'message', status: 'completed', content: [] };
+  const reasoning = { type: 'reasoning', id: 'reason' };
+  const partial = { id: 'partial' } as Response;
+  const result = await readResponse(events([
+    { type: 'response.output_item.added', output_index: 0, item: reasoning },
+    { type: 'response.output_item.done', output_index: 0, item: reasoning },
+    { type: 'response.output_item.added', output_index: 1, item: message },
+    { type: 'response.output_item.done', output_index: 1, item: message }
+  ]), () => {}, new AbortController().signal, undefined, items => {
+    expect(items).toEqual([reasoning, message]);
+    return partial;
+  });
+  expect(result).toBe(partial);
+});
+
+test('does not yield a message while a tool call is pending', async () => {
+  const response = { id: 'complete' } as Response;
+  let yielded = false;
+  const result = await readResponse(events([
+    { type: 'response.output_item.added', output_index: 0, item: { type: 'function_call' } },
+    { type: 'response.output_item.done', output_index: 1, item: { type: 'message', status: 'completed' } },
+    { type: 'response.completed', response }
+  ]), () => {}, new AbortController().signal, undefined, () => { yielded = true; return response; });
+  expect(yielded).toBe(false);
+  expect(result).toBe(response);
+});

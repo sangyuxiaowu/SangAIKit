@@ -59,6 +59,7 @@ export interface ResponsesConfig {
   supportsVision?: boolean;
   loadImage?: (imageId: string) => Promise<Blob | null>;
   onUsage?: (request: RequestUsage) => void;
+  shouldYield?: () => boolean;
 }
 
 function isLocalImage(value: unknown): value is string {
@@ -132,7 +133,7 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
     });
     const input: ResponseInputItem[] = [...sanitizeResponseItems((config.history || []) as ResponseInputItem[]), ...newMessages];
     await runToolLoop<ResponseInputItem, Extract<Response['output'][number], { type: 'function_call' }>>({
-      input, signal, maxRounds, onText, onHistory: config.onHistory, onLimit: () => onText(limitMessage),
+      input, signal, maxRounds, onText, onHistory: config.onHistory, onLimit: () => onText(limitMessage), shouldYield: config.shouldYield,
       cancelledMessage: '操作已取消。', limitMessage,
       assistantMessage: content => ({ role: 'assistant', content }),
       request: async history => {
@@ -155,10 +156,15 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
           config.onRequest?.({ endpoint: `${url.toString().replace(/\/$/, '')}/responses`, body: requestBody });
           const stream = await client.responses.create(requestBody, { signal: requestController.signal });
           let streamedText = '';
-          const response = await readResponse(stream, chunk => { streamedText += chunk; onText(chunk); }, requestController.signal, config.onReasoning);
+          let interrupted = false;
+          const response = await readResponse(stream, chunk => { streamedText += chunk; onText(chunk); }, requestController.signal, config.onReasoning, items => {
+            if (!config.shouldYield?.()) return undefined;
+            interrupted = true;
+            return { status: 'completed', output: items } as Response;
+          });
           const completedAt = Date.now();
           config.onUsage?.({ ...request, completedAt, durationMs: Math.max(1, completedAt - createdAt), responseId: response.id,
-            status: response.status === 'incomplete' ? 'incomplete' : response.status === 'failed' ? 'failed' : 'completed', usage: normalizeUsage(response.usage) });
+            status: interrupted ? 'aborted' : response.status === 'incomplete' ? 'incomplete' : response.status === 'failed' ? 'failed' : 'completed', usage: normalizeUsage(response.usage) });
           reported = true;
           if (response.status === 'incomplete') throw new Error(`回复未完成：${response.incomplete_details?.reason || '未知原因'}`);
           if (response.status === 'failed' || response.error) throw new Error(response.error?.message || '模型请求失败。');

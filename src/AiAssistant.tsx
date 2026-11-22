@@ -96,6 +96,7 @@ export default function AiAssistant({
 
   const english = language === 'en';
   const controlsDisabled = assistant.busy || assistant.loading || assistant.saving || Boolean(assistant.loadError);
+  const composerDisabled = assistant.loading || assistant.saving || Boolean(assistant.loadError) || (assistant.busy && (assistant.messageQueueEnabled === false || !assistant.takeQueuedMessages));
   const label = (zh: string, en: string) => (english ? en : zh);
   const imageAttachmentLimit = Number.isSafeInteger(maxImageAttachments) && maxImageAttachments > 0 ? maxImageAttachments : 4;
 
@@ -260,7 +261,7 @@ export default function AiAssistant({
   const submit = (overridePrompt?: string) => {
     const value = overridePrompt !== undefined ? overridePrompt : promptRef.current;
     const uploads = active.model.supportsVision ? imageUploads : [];
-    if ((!value.trim() && !uploads.length) || controlsDisabled) return;
+    if ((!value.trim() && !uploads.length) || composerDisabled) return;
 
     setInputAlert(null);
     setShowSessions(false);
@@ -340,7 +341,7 @@ export default function AiAssistant({
       restoreFocusAndSelection(clampedStart, clampedEnd, false);
     },
     submit,
-    disabled: controlsDisabled,
+    disabled: composerDisabled,
     language,
     session: activeSession
   };
@@ -358,10 +359,10 @@ export default function AiAssistant({
     return () => {
       composerRef.current = null;
     };
-  }, [composerRef, open, prompt, controlsDisabled, language, activeSession]);
+  }, [composerRef, open, prompt, composerDisabled, language, activeSession]);
 
   const addImages = async (files: FileList | File[] | null) => {
-    if (controlsDisabled || !active.model.supportsVision) return;
+    if (composerDisabled || !active.model.supportsVision) return;
     const selectedFiles = files ? Array.from(files) : [];
     if (!selectedFiles.length) return;
     if (imageUploads.length + selectedFiles.length > imageAttachmentLimit) {
@@ -1168,6 +1169,18 @@ export default function AiAssistant({
                       </div>
                     </div>
                   )}
+                  {assistant.queuedMessages?.map(item => (
+                    <div className="cf-ai-queued-message" key={item.id}>
+                      <div className="cf-ai-queued-content">
+                        <span className="cf-ai-queued-label">{label('排队中', 'Queued')}</span>
+                        <div>{item.prompt}</div>
+                        {item.attachments.map(attachment => <div key={attachment.image.id}>{attachment.image.name}</div>)}
+                      </div>
+                      <button type="button" onClick={() => assistant.removeQueuedMessage?.(item.id)} title={label('删除排队消息', 'Remove queued message')} aria-label={label('删除排队消息', 'Remove queued message')}>
+                        <X size={15} />
+                      </button>
+                    </div>
+                  ))}
                 </>
               )}
               </div>
@@ -1280,7 +1293,6 @@ export default function AiAssistant({
                 <textarea
                   ref={inputRef}
                   value={prompt}
-                  disabled={controlsDisabled}
                   rows={3}
                   aria-label={label('发送消息', 'Message')}
                   placeholder={label(
@@ -1340,7 +1352,7 @@ export default function AiAssistant({
                         <button
                           type="button"
                           onClick={() => imageInputRef.current?.click()}
-                          disabled={controlsDisabled || imageUploads.length >= imageAttachmentLimit}
+                          disabled={composerDisabled || imageUploads.length >= imageAttachmentLimit}
                           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-emerald-300 disabled:opacity-30"
                           title={label(`添加图片／生图参考（最多 ${imageAttachmentLimit} 张）`, `Attach images / generation references (up to ${imageAttachmentLimit})`)}
                           aria-label={label('添加图片', 'Attach image')}
@@ -1354,10 +1366,20 @@ export default function AiAssistant({
                   </div>
 
                   <div className="flex items-center gap-1">
-                    {assistant.busy ? (
+                    {assistant.busy && (composerDisabled || (!prompt.trim() && !(active.model.supportsVision && imageUploads.length))) ? (
                       <button
                         type="button"
-                        onClick={() => assistant.stop()}
+                        onClick={() => {
+                          const pending = assistant.takeQueuedMessages?.() || [];
+                          if (pending.length) {
+                            const restored = [...pending.map(item => item.prompt), promptRef.current].filter(Boolean).join('\n');
+                            promptRef.current = restored;
+                            selectionRef.current = { start: restored.length, end: restored.length };
+                            setPrompt(restored);
+                            setImageUploads(previous => [...pending.flatMap(item => item.attachments), ...previous]);
+                          }
+                          assistant.stop();
+                        }}
                         className="relative -top-0.5 w-8 h-8 flex items-center justify-center rounded-full bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer active:scale-95 shadow-md shadow-rose-900/40"
                         title={label('停止', 'Stop')}
                       >
@@ -1366,7 +1388,7 @@ export default function AiAssistant({
                     ) : (
                       <button
                         type="submit"
-                        disabled={(!prompt.trim() && !(active.model.supportsVision && imageUploads.length)) || controlsDisabled}
+                        disabled={(!prompt.trim() && !(active.model.supportsVision && imageUploads.length)) || composerDisabled}
                         className="relative -top-0.5 w-8 h-8 flex items-center justify-center rounded-full bg-blue-600 hover:bg-blue-500 disabled:opacity-30 text-white transition-colors cursor-pointer active:scale-95 shadow-md shadow-blue-900/40"
                         title={label('发送消息 (Ctrl+Enter)', 'Send message (Ctrl+Enter)')}
                       >

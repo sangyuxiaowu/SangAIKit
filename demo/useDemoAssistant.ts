@@ -82,6 +82,19 @@ export function useDemoAssistant(
     const resolvedPrompt = lastEntry ? getEntryModelContent(lastEntry) : '';
 
     if (endpoint.id === 'local-demo') {
+      const completedTools: ToolEvent[] = [];
+      const emitTool = (tool: ToolEvent) => {
+        if (tool.status !== 'running') completedTools.push(tool);
+        events.onTool(tool);
+      };
+      const yieldHistory = (prompt: string) => events.onHistory([
+        ...events.history,
+        { role: 'user', content: prompt },
+        ...completedTools.flatMap(tool => [
+          { type: 'function_call', call_id: tool.id, name: tool.name, arguments: tool.arguments },
+          { type: 'function_call_output', call_id: tool.id, output: tool.result || '' }
+        ])
+      ]);
       const hasCustomSim =
         simulation &&
         (simulation.simulateReasoning ||
@@ -92,10 +105,14 @@ export function useDemoAssistant(
 
       if (!hasCustomSim) {
         const tool: ToolEvent = { id: crypto.randomUUID(), name: 'demo_context', arguments: '{}', status: 'running', startedAt: Date.now() };
-        events.onTool(tool);
+        emitTool(tool);
         await new Promise(resolve => setTimeout(resolve, 350));
         events.signal.throwIfAborted();
-        events.onTool({ ...tool, status: 'success', durationMs: 350, result: '{"status":"ready"}' });
+        emitTool({ ...tool, status: 'success', durationMs: 350, result: '{"status":"ready"}' });
+        if (events.shouldYield()) {
+          yieldHistory(resolvedPrompt);
+          return;
+        }
         const text = `这是本地演示回复，未调用远程模型。\n\n你刚才输入的是：${resolvedPrompt}`;
         for (let index = 0; index < text.length; index += 8) {
           events.signal.throwIfAborted();
@@ -178,10 +195,10 @@ export function useDemoAssistant(
             status: 'running',
             startedAt: Date.now()
           };
-          events.onTool(tool);
+          emitTool(tool);
           await new Promise(resolve => setTimeout(resolve, item.duration));
           events.signal.throwIfAborted();
-          events.onTool({
+          emitTool({
             ...tool,
             status: 'success',
             durationMs: item.duration,
@@ -190,10 +207,10 @@ export function useDemoAssistant(
         }
       } else {
         const tool: ToolEvent = { id: crypto.randomUUID(), name: 'demo_context', arguments: '{}', status: 'running', startedAt: Date.now() };
-        events.onTool(tool);
+        emitTool(tool);
         await new Promise(resolve => setTimeout(resolve, 280));
         events.signal.throwIfAborted();
-        events.onTool({ ...tool, status: 'success', durationMs: 280, result: '{"status":"ready"}' });
+        emitTool({ ...tool, status: 'success', durationMs: 280, result: '{"status":"ready"}' });
       }
 
       if (simulation.simulateImageGeneration && isToolAllowed('generate_image')) {
@@ -206,18 +223,23 @@ export function useDemoAssistant(
           status: 'running',
           startedAt: Date.now()
         };
-        events.onTool(runningImgTool);
+        emitTool(runningImgTool);
         await new Promise(resolve => setTimeout(resolve, 360));
         events.signal.throwIfAborted();
         const blob = createDemoPngBlob('generated');
         const savedImage = await events.saveImage(blob, `ai-poster-${Date.now().toString().slice(-4)}.png`);
-        events.onTool({
+        emitTool({
           ...runningImgTool,
           status: 'success',
           durationMs: 360,
           result: JSON.stringify({ status: 'completed', imageId: savedImage.id, name: savedImage.name }),
           image: savedImage
         });
+      }
+
+      if (events.shouldYield()) {
+        yieldHistory(lastPrompt);
+        return;
       }
 
       const placeholderCount = lastEntry?.placeholders?.length ?? 0;
@@ -304,7 +326,7 @@ export function useDemoAssistant(
         instructions: activeSystemPrompt, builtIn: { config, features, loadImage: events.loadImage, saveImage: events.saveImage, onImage: image => { generatedImage ??= image; } },
         onRequest,
         maxOutputTokens: model.maxTokens, onReasoning: events.onReasoning, onUsage: events.onUsage,
-        history: events.history, onHistory: events.onHistory,
+        history: events.history, onHistory: events.onHistory, shouldYield: events.shouldYield,
         supportsVision: model.supportsVision, loadImage: events.loadImage,
         onTool: tool => { if (tool.name === 'generate_image' && tool.status === 'running') generatedImage = undefined; events.onTool(tool.name === 'generate_image' && tool.status === 'success' && generatedImage ? { ...tool, image: generatedImage } : tool); },
         tools: hostTools,
@@ -313,7 +335,7 @@ export function useDemoAssistant(
         ...(model.thinkingAvailable ? { reasoningEffort: model.thinkingEnabled ? getSelectedReasoningEffort(model) : 'none' } : {})
       })(messages, events.signal, events.onText);
     }
-  }, storage, { placeholders: options?.placeholders, features });
+  }, storage, { placeholders: options?.placeholders, features, messageQueue: true });
 }
 
 // 一键注入包含思考过程、多工具链、三类画廊图片（AI 生图 / 过程预览 / 参考附件）、Token 用量及可继续状态的全功能演示会话
