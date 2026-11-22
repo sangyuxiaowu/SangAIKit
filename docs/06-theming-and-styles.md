@@ -6,7 +6,7 @@
 
 ## 默认双模式与原项目提取配色
 
-组件库在 `src/assistant.css` 与 `demo/palettes.ts` 中内置了 6 套完整色盘：
+组件样式提供默认和 `legacy` 配色；演示工作台另在 `demo/palettes.ts` 中定义了 6 套色盘，并将对应变量注入页面：
 
 1. **曜石靛蓝 · 默认主题 (`default`)**：
    - **深色模式**：采用深邃的曜石石墨黑底（`#11141c`）搭配皇家钴靛蓝强调色（`#4f6ef7`），降低长时间阅读的视觉疲劳并凸显现代工程感。
@@ -15,7 +15,7 @@
    - 完整提取并保留了原项目的松石深蓝灰深色底（`#0f172a`）+ 翡翠绿强调色（`#10b981`），以及浅色模式下的冰川白底（`#f9fbfd`）+ 钢青蓝强调色（`#1675d1`）。
    - 宿主可通过在容器或组件上设置 `data-palette="legacy"` 或注入对应的 `--sang-ai-*` 变量一键还原原项目风格。
 3. **扩展演示色盘**：
-   - **星云紫罗兰 (`violet`)**、**珊瑚玫红 (`rose`)**、**流金琥珀 (`amber`)**、**极光青碧 (`cyan`)**，并支持通过自定义拾色器任意覆盖 `--sang-ai-accent`。
+   - **暮光紫罗兰 (`violet`)**、**绯红珊瑚岩 (`rose`)**、**暖砂琥珀金 (`amber`)**、**深海极光青 (`ocean`)**，并支持通过自定义拾色器覆盖 `--sang-ai-accent`。这些预设属于演示，宿主需要自行提供对应 CSS 变量。
 
 ---
 
@@ -26,8 +26,8 @@
 | 变量名称 | 作用说明 | 深色默认参考值 | 浅色默认参考值 |
 | --- | --- | --- | --- |
 | `--sang-ai-accent` | 主题核心强调色（按钮、激活态、焦点环、徽章） | `#4f6ef7` | `#3b5bdb` |
-| `--sang-ai-accent-strong` | 高亮强调色（悬浮文字、活跃图标） | `#8198fa` | `#2b44b8` |
-| `--sang-ai-accent-soft` | 柔和辅助强调色（次级渐变、标签高光） | `#a5b4fc` | `#4c6ef5` |
+| `--sang-ai-accent-strong` | 高亮强调色（悬浮文字、活跃图标） | 由强调色混合计算 | 由强调色混合计算 |
+| `--sang-ai-accent-soft` | 柔和辅助强调色（次级渐变、标签高光） | 由强调色混合计算 | 由强调色混合计算 |
 | `--sang-ai-bg` | 助手浮窗主背景（支持半透明毛玻璃） | `rgba(17, 20, 28, 0.95)` | `rgba(255, 255, 255, 0.96)` |
 | `--sang-ai-dialog-bg` | 配置中心模态框主背景 | `#11141c` | `#f8f9fc` |
 | `--sang-ai-surface` | 卡片与消息气泡基础表面色 | `rgba(26, 31, 43, 0.82)` | `#ffffff` |
@@ -42,5 +42,5 @@
 
 为避免污染宿主页面的全局样式或受宿主 CSS Reset 干扰，`SangAIKit` 采用了严格的样式隔离架构：
 
-1. **选择器作用域限定**：`style-build/build-styles.ts` 会将 Tailwind CSS v4 生成的所有工具类自动包裹在 `:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal)` 下，输出至 `generated/sang-ai-utilities.css`。
+1. **选择器作用域限定**：`vite.styles.config.ts` 将 Tailwind CSS v4 生成的工具类限定在 `:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal)` 下，输出至 `generated/sang-ai-utilities.css`。组件维护者修改工具类后应运行 `bun run build:styles`。
 2. **Portal 主题自动同步**：无论是图片大图预览弹窗、删除确认框还是配置中心，均挂载 `.sang-ai-portal` 或 `.sang-ai-settings` 类名并同步 `data-theme` 属性，确保在深浅模式切换时无死角响应。

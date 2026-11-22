@@ -1,6 +1,6 @@
 # 04. 会话管理、分叉与图片画廊
 
-`SangAIKit` 内置了完整的会话历史管理、按序穿插的思考/工具活动流（Activity Stream）、无损对话分叉（Fork）以及多维度图片画廊（Image Gallery）。
+`SangAIKit` 提供会话历史、按序穿插的思考和工具活动流，以及图片画廊；对话分叉由宿主实现。
 
 ---
 
@@ -9,7 +9,7 @@
 `useAssistant(runner, storage)` 采用结构与二进制分离的存储架构：
 
 1. **会话快照 (`AssistantSnapshot`)**：保存会话元数据、消息条目（`entries`）、每次请求耗时与 Token 记录（`requests`）以及 Responses API 原生上下文项（`responseItems`）。
-2. **图片仓库 (`ImageStore`)**：通过 `createIndexedDbImageStore(dbName)` 将上传附件与 AI 生成图片的 `Blob` 独立存储在 IndexedDB 中，消息内仅保留轻量级元数据 `{ id, name, type, size }`。
+2. **可选图片仓库 (`ImageStore`)**：宿主可将 `createIndexedDbImageStore(dbName)` 的结果作为 `storage.images`，独立存储上传附件与 AI 生成图片的 `Blob`，消息内仅保留轻量级元数据 `{ id, name, type, size }`。也可实现自己的图片仓库。
 3. **活动顺序保证 (`activity`)**：在同一轮回复中，模型可能交替产生多段「思考推理 (`reasoning`)」、「工具调用 (`tool`)」与「文本输出 (`text`)」。`useAssistant` 严格按照流式事件与 `responseItems` 的先后顺序记录 `entry.activity`，重开会话时完整还原穿插时间线。
 
 ---
@@ -19,7 +19,7 @@
 ### 1. 从任意助手回复分叉会话
 当宿主向 `AiAssistant` 传入 `onFork` 回调时，每条已完成的 AI 回复底部都会展示分叉按钮（`<GitFork />`）：
 - 点击后组件触发 `onFork({ sessionId, entryId, responseItemCount })`。
-- 宿主负责截断该条回复之后的 `entries` 与 `responseItems`，将该节点前引用的所有图片复制到新会话 ID 下，并创建名为 `原会话标题 (分叉)` 的独立分支会话。
+- 宿主负责验证截断标记、截断该条回复之后的 `entries` 与 `responseItems`、复制所需图片并创建新会话；分支命名由宿主决定。
 
 ### 2. 重新生成（Redo）
 - 重新生成按钮默认仅出现在**最后一条已完成的 AI 回复**上；宿主可通过 `assistant.canRegenerate` 控制显示。
@@ -34,7 +34,7 @@
 点击助手右上角的「历史对话」按钮可进入双视图管理面板：
 
 ### 1. 历史对话视图
-- 支持按标题关键词实时检索会话、内联重命名会话标题、查看每个会话的更新时间与消息条数，以及带确认拦截的会话删除（自动清理关联的 IndexedDB 图片）。
+- 支持按标题关键词实时检索会话、内联重命名会话标题、查看每个会话的更新时间与消息条数，以及带确认拦截的会话删除。内置控制器在配置 `storage.images` 时会调用其 `deleteSessionImages` 清理关联图片。
 
 ### 2. 图片画廊视图 (Image Gallery)
 画廊自动聚合所有会话中的图片资源，并提供四大分类标签：

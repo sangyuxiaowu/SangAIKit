@@ -36,6 +36,23 @@ bun run dev
 
 项目当前导出 TypeScript/TSX 源码，适合 Vite 等支持编译依赖源码的 React 构建工具；需要 React 19、React DOM 19 和 OpenAI SDK 7。浮窗和配置中心自动引入已编译并限定组件作用域的样式，宿主不需要安装 Tailwind。若修改组件中使用的工具类，组件项目维护者需运行 `bun run build:styles` 并将更新后的 `generated/sang-ai-utilities.css` 一并提交；普通接入方无需执行此命令。
 
+## 文档导航
+
+- [组件概览与架构边界](docs/01-overview.md)
+- [快速开始与自定义控制器](docs/02-quick-start.md)
+- [功能开关、工具调用与消息队列](docs/03-features-and-tools.md)
+- [会话、分叉与图片画廊](docs/04-sessions-and-gallery.md)
+- [模型配置、生图与密钥](docs/05-models-and-security.md)
+- [主题与样式](docs/06-theming-and-styles.md)
+- [演示工作台](docs/07-demo-guide.md)
+- [宿主会话与工具选择](docs/08-host-sessions-and-placeholders.md)
+- [工具注册与会话工具](docs/09-tool-registry.md)
+- [占位符与发送时快照](docs/10-placeholders.md)
+- [输入框与工具栏](docs/11-composer-and-toolbar.md)
+- [本地抠图](docs/background-removal.md)
+
+## 接入说明
+
 同级目录本地开发时，在宿主的 `package.json` 加入：
 
 ```json

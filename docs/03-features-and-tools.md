@@ -16,6 +16,8 @@
 | `fontManagement` | `true` | 控制配置中心「其他设置 -> 字体资源与排版管理」板块及 `list_fonts` 工具的注册。关闭时不会注册字体工具，且自动屏蔽 `onlineFonts`。 |
 | `onlineFonts` | `true` | 从属于 `fontManagement`。开启时允许 `list_fonts` 返回内置 Google Fonts 开源商用字体目录并在设置页展示精选在线字体。 |
 | `backgroundRemoval` | `true` | 控制抠图设置及 `remove_background`；工具需要图片读写接口，缺失模型和运行时按需自动下载。 |
+| `placeholders` | `true` | 是否允许已配置的占位符解析；还需提供 `PlaceholderConfig`，详见[占位符](./10-placeholders.md)。 |
+| `sessionToolPicker` | `true` | 控制助手标题栏的会话工具选择器；也需要 `availableTools` 和控制器的 `setSessionTools`，可由 `showHeaderToolPicker` 覆盖。 |
 
 > **非破坏性切换**：关闭任何功能开关**不会删除**用户已保存的生图模型、SKILL 规则、快捷短语或已选本地字体配置；重新开启后原配置立即恢复生效。
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, FileText, Hash, Search, X } from 'lucide-react';
@@ -75,6 +75,8 @@ export default function DemoDocsView({
 }: DemoDocsViewProps) {
   const [internalId, setInternalId] = useState<string>(() => DOC_CHAPTERS[0]?.id || '');
   const [query, setQuery] = useState('');
+  const [pendingAnchor, setPendingAnchor] = useState<{ chapterId: string; anchor: string } | null>(null);
+  const markdownRef = useRef<HTMLDivElement>(null);
 
   const selectedId = activeChapterId ?? internalId;
   const selectChapter = (id: string) => {
@@ -108,6 +110,42 @@ export default function DemoDocsView({
     if (!currentChapter) return '';
     return DOMPurify.sanitize(marked.parse(currentChapter.content, { async: false }) as string);
   }, [currentChapter]);
+
+  useEffect(() => {
+    const root = markdownRef.current;
+    if (!root || !currentChapter) return;
+    const counts = new Map<string, number>();
+    const headings = [...root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')];
+    for (const heading of headings) {
+      const base = (heading.textContent || '').trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}_\-\s]/gu, '').replace(/\s/g, '-');
+      const count = counts.get(base) || 0;
+      counts.set(base, count + 1);
+      heading.id = count ? `${base}-${count}` : base;
+    }
+    if (pendingAnchor?.chapterId === currentChapter.id) {
+      const target = pendingAnchor.anchor ? headings.find(heading => heading.id === pendingAnchor.anchor) : root;
+      target?.scrollIntoView?.({ block: 'start' });
+      setPendingAnchor(null);
+    }
+  }, [currentChapter, renderedHtml, pendingAnchor]);
+
+  const navigateDocLink = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = (event.target as Element).closest('a');
+    const href = link?.getAttribute('href');
+    if (!href || link?.hasAttribute('download') || (link?.target && link.target !== '_self')) return;
+    try {
+      const url = new URL(href, `https://docs.invalid/${currentChapter.id}.md`);
+      if (url.origin !== 'https://docs.invalid' || url.search || !url.pathname.endsWith('.md')) return;
+      const id = decodeURIComponent(url.pathname.slice(1, -3));
+      if (!DOC_CHAPTERS.some(chapter => chapter.id === id)) return;
+      event.preventDefault();
+      setPendingAnchor({ chapterId: id, anchor: decodeURIComponent(url.hash.slice(1)) });
+      selectChapter(id);
+    } catch {
+      return;
+    }
+  };
 
   return (
     <div className="demo-docs" aria-label="帮助文档中心">
@@ -203,6 +241,8 @@ export default function DemoDocsView({
 
             <div
               className="demo-docs-markdown"
+              ref={markdownRef}
+              onClick={navigateDocLink}
               dangerouslySetInnerHTML={{ __html: renderedHtml }}
             />
 
