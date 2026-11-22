@@ -487,6 +487,47 @@ it('shows regeneration by default only on the last assistant reply and honors a 
   } finally { await act(async () => root.unmount()); }
 });
 
+it('shows the thinking indicator only on the current assistant reply', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const controller: AssistantController = {
+    entries: [
+      { id: 'old', role: 'assistant', content: '', tools: [{ id: 'tool', name: 'read', arguments: '{}', status: 'success' }] },
+      { id: 'queued', role: 'user', content: 'next' },
+      { id: 'current', role: 'assistant', content: '' }
+    ],
+    sessions: [], activeSessionId: null, busy: true, loading: false, saving: false,
+    loadError: '', keyError: false, configError: '', executionError: null, confirmation: null,
+    send: async () => {}, stop: () => {}, newSession: async () => {}, selectSession: async () => {},
+    renameSession: async () => {}, deleteSession: async () => {}, reloadConfig: async () => {},
+    clearExecutionError: () => {}, retry: async () => {}, regenerate: async () => {}
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const render = () => root.render(<AiAssistant assistant={controller}
+    floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+    open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+    active={{ model: { supportsVision: false } }} quickSnippets={[]}
+    loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+    imageModelForTool={() => undefined} sumUsage={() => undefined}
+    renderMarkdown={content => content} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null} />);
+  try {
+    await act(async () => render());
+    const articles = host.querySelectorAll('article');
+    expect(articles[0].textContent).not.toContain('Thinking and executing...');
+    expect(articles[2].textContent).toContain('Thinking and executing...');
+    expect(host.textContent?.match(/Thinking and executing\.\.\./g)).toHaveLength(1);
+    controller.entries = controller.entries.slice(0, 2);
+    await act(async () => render());
+    expect(host.textContent).not.toContain('Thinking and executing...');
+    controller.entries = [...controller.entries, { id: 'current', role: 'assistant', content: 'answer' }];
+    await act(async () => render());
+    expect(host.textContent).not.toContain('Thinking and executing...');
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('shows queued messages and restores them when stopping', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });

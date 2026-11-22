@@ -1020,7 +1020,7 @@ export default function AiAssistant({
                               ))}
                             </div>
                           ) : null}
-                          {!entry.content?.trim() && assistant.busy && entry.role === 'assistant' && (
+                          {!entry.content?.trim() && assistant.busy && entry.role === 'assistant' && assistant.entries.at(-1)?.id === entry.id && (
                             <div className="flex items-center gap-2 text-slate-400 text-xs py-2 px-1">
                               <LoaderCircle size={16} className="cf-ai-spin text-emerald-400" />
                               <span>{label('正在构思与执行...', 'Thinking and executing...')}</span>
