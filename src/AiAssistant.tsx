@@ -38,12 +38,11 @@ import SessionList from 'sang-ai-kit/session-list';
 import ToolDuration from './ToolDuration';
 import ChatScrollbar from 'sang-ai-kit/chat-scrollbar';
 import SessionToolTree from './SessionToolTree';
-import type { AssistantViewProps, ComposerController, ImageUpload } from './assistantTypes';
+import type { AssistantActivityEvent as ActivityItem, AssistantViewProps, ComposerController, ImageUpload } from './assistantTypes';
 import { formatPlaceholderToken, tokenizePlaceholders } from './placeholders';
 import { resolveToolLabel } from './toolRegistry';
 import { ResolvedThemeContext, useResolvedTheme } from './useResolvedTheme';
 import { normalizeAiFeatures } from './features';
-import type { ActivityItem } from './sessionTypes';
 import '../generated/sang-ai-utilities.css';
 import './assistant.css';
 

@@ -174,6 +174,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     const active = () => mounted.current && generation.current === targetGeneration;
     request.current = abort;
     setBusy(true);
+    setConfigError('');
     setExecutionError(null);
     const response: ChatEntry = { id: crypto.randomUUID(), role: 'assistant', content: '' };
     const updateResponse = (change: (entry: ChatEntry) => ChatEntry) => modifySession(id, session => ({ ...session, updatedAt: Date.now(), entries: session.entries.map(entry => entry.id === response.id ? change(entry) : entry) }));
@@ -181,6 +182,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     const previousSnapshot = current.current;
     const savedUploads: { sessionId: string; imageId: string }[] = [];
     let completed = false;
+    let finalSaved = true;
     let reservedPublished = false;
     try {
       const sessionBeforeRun = current.current.sessions.find(item => item.id === id);
@@ -244,14 +246,15 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
       current.current = next;
       setSnapshot(next);
-      if (reservedMessages && transitionQueue.current === reservedMessages) {
+      await save(next);
+      abort.signal.throwIfAborted();
+      if (!active()) throw new Error('The active storage has changed.');
+      if (reservedMessages) {
+        if (transitionQueue.current !== reservedMessages) throw new Error('Queued messages were retrieved before sending.');
         transitionQueue.current = [];
         reservedPublished = true;
       }
-      await save(next);
       published = true;
-      abort.signal.throwIfAborted();
-      if (!active()) throw new Error('The active storage has changed.');
       redo.current = { sessionId: id, entryId: response.id, previousHistory: historyBefore };
       const activeSession = current.current.sessions.find(item => item.id === id)!;
       await runnerRef.current([...previous, user], {
@@ -318,12 +321,12 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     } finally {
       if (active()) {
         if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
-        void save(current.current).catch(() => {});
+        try { await save(current.current); } catch { finalSaved = false; }
       }
       if (request.current === abort) request.current = null;
       if (active()) setBusy(false);
     }
-    if (completed && active() && queue.current.some(item => item.sessionId === id) && current.current.activeSessionId === id) {
+    if (completed && finalSaved && !abort.signal.aborted && active() && queue.current.some(item => item.sessionId === id) && current.current.activeSessionId === id) {
       const pending = queue.current.filter(item => item.sessionId === id);
       setQueue(queue.current.filter(item => item.sessionId !== id));
       transitionQueue.current = pending;

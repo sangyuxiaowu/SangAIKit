@@ -12,6 +12,7 @@ import {
   useAssistant,
   type AiConfig,
   type AssistantController,
+  type AssistantRunner,
   type AssistantSnapshot,
   type AssistantStorage,
   type ComposerController,

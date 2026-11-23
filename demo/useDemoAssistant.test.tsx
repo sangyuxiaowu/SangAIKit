@@ -141,6 +141,57 @@ it('reports a failed regeneration save even when storage changes during that sav
   } finally { await act(async () => fixture.root.unmount()); }
 });
 
+it('keeps queued messages when the completed response cannot be saved', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const storage: AssistantStorage = {
+    load: async () => null,
+    save: async snapshot => {
+      if (snapshot.sessions[0].entries.at(-1)?.content === 'Done') throw new Error('Disk full');
+    }
+  };
+  const runner = vi.fn<AssistantRunner>(async (_entries, events) => { await gate; events.onText('Done'); });
+  let assistant: AssistantController;
+  const root = createRoot(document.createElement('div'));
+  function Harness() { assistant = useAssistant(runner, storage, { messageQueue: true }); return null; }
+  try {
+    await act(async () => root.render(<Harness />));
+    let task: Promise<void>;
+    await act(async () => { task = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('queued'); release(); await task!; });
+    expect(runner).toHaveBeenCalledOnce();
+    expect(assistant!.queuedMessages?.map(item => item.prompt)).toEqual(['queued']);
+    expect(assistant!.configError).toContain('Disk full');
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('restores queued messages when their initial save fails', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const storage: AssistantStorage = {
+    load: async () => null,
+    save: async snapshot => {
+      if (snapshot.sessions[0].entries.some(entry => entry.role === 'user' && entry.content === 'queued')) throw new Error('Disk full');
+    }
+  };
+  const runner = vi.fn<AssistantRunner>(async (_entries, events) => { await gate; events.onText('Done'); });
+  let assistant: AssistantController;
+  const root = createRoot(document.createElement('div'));
+  function Harness() { assistant = useAssistant(runner, storage, { messageQueue: true }); return null; }
+  try {
+    await act(async () => root.render(<Harness />));
+    let task: Promise<void>;
+    await act(async () => { task = assistant!.send('first'); });
+    await act(async () => { await assistant!.send('queued'); release(); await task!; });
+    expect(runner).toHaveBeenCalledOnce();
+    expect(assistant!.queuedMessages?.map(item => item.prompt)).toEqual(['queued']);
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'Done']);
+    expect(assistant!.configError).toContain('Disk full');
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('yields the local demo after its simulated tool batch', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers();
