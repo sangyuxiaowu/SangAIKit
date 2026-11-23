@@ -25,6 +25,7 @@ export interface UseAssistantOptions {
   /** Optional host feature switches (checks features.placeholders !== false) */
   features?: Partial<AiFeatures>;
   messageQueue?: boolean;
+  interruptionMessage?: (source: string) => string;
   beforeRegenerate?: (context: RegenerateContext) => boolean | Promise<boolean>;
 }
 
@@ -43,6 +44,7 @@ export type AssistantRunner = (messages: ChatEntry[], events: {
   onReasoning: (text: string, itemId?: string) => void;
   onTool: (tool: ToolEvent) => void;
   onUsage: (request: RequestUsage) => void;
+  onLimit: () => void;
   shouldYield: () => boolean;
   loadImage: (imageId: string) => Promise<Blob | null>;
   saveImage: (blob: Blob, name: string) => Promise<SessionImage>;
@@ -60,7 +62,9 @@ const createSession = (options?: StartSessionOptions): AssistantSession => ({
 });
 const initialSnapshot = (): AssistantSnapshot => { const session = createSession(); return { sessions: [session], activeSessionId: session.id }; };
 
-export function useAssistant(runner: AssistantRunner, storage: AssistantStorage, options?: UseAssistantOptions): AssistantController {
+type SessionQueuedMessage = QueuedMessage & { sessionId: string };
+
+export function useAssistant(runner: AssistantRunner, storage: AssistantStorage, options?: UseAssistantOptions): AssistantController & Required<Pick<AssistantController, 'flush'>> {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const current = useRef(snapshot);
   const [loading, setLoading] = useState(true);
@@ -72,15 +76,16 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const request = useRef<AbortController | null>(null);
-  const [queuedMessages, setQueuedMessages] = useState<(QueuedMessage & { sessionId: string })[]>([]);
-  const queue = useRef<(QueuedMessage & { sessionId: string })[]>([]);
-  const transitionQueue = useRef<(QueuedMessage & { sessionId: string })[]>([]);
-  const setQueue = (messages: (QueuedMessage & { sessionId: string })[]) => { queue.current = messages; setQueuedMessages(messages); };
+  const [queuedMessages, setQueuedMessages] = useState<SessionQueuedMessage[]>([]);
+  const queue = useRef<SessionQueuedMessage[]>([]);
+  const transitionQueue = useRef<SessionQueuedMessage[]>([]);
+  const setQueue = (messages: SessionQueuedMessage[]) => { queue.current = messages; setQueuedMessages(messages); };
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSave = useRef(Promise.resolve());
+  const lastSaveError = useRef<string | null>(null);
   const mounted = useRef(false);
   const generation = useRef(0);
-  const regeneration = useRef<object | null>(null);
+  const regeneration = useRef<{ cancelled: boolean } | null>(null);
   const redo = useRef<{ sessionId: string; entryId: string; previousHistory: unknown[] } | null>(null);
   const runnerRef = useRef(runner);
   runnerRef.current = runner;
@@ -92,7 +97,10 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     const targetGeneration = generation.current;
     const operation = pendingSave.current.catch(() => {}).then(() => storage.save(data));
     pendingSave.current = operation.catch(error => {
-      if (mounted.current && generation.current === targetGeneration) setConfigError(error instanceof Error ? error.message : 'Unable to save conversation.');
+      if (mounted.current && generation.current === targetGeneration) {
+        lastSaveError.current = error instanceof Error ? error.message : 'Unable to save conversation.';
+        setConfigError(lastSaveError.current);
+      }
     });
     return operation;
   };
@@ -140,6 +148,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     savingRef.current = false;
     setExecutionError(null);
     setConfigError('');
+    lastSaveError.current = null;
     setQueue([]);
     transitionQueue.current = [];
     redo.current = null;
@@ -147,7 +156,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     return () => {
       mounted.current = false;
       generation.current++;
-      request.current?.abort();
+      request.current?.abort('assistant_disposed');
       request.current = null;
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; void save(current.current).catch(() => {}); }
     };
@@ -161,7 +170,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     reuseAttachments = false,
     previousResponse?: ChatEntry,
     preservedPlaceholders?: Pick<ChatEntry, 'rawContent' | 'sentContent' | 'placeholders'>,
-    reservedMessages?: (QueuedMessage & { sessionId: string })[],
+    reservedMessages?: SessionQueuedMessage[],
     reportStaleFailure = false
   ) => {
     if (request.current || savingRef.current || loading || loadError) return;
@@ -241,7 +250,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       const galleryEntry = previousResponse && (previousResponse.images?.length || previousResponse.tools?.some(tool => tool.image))
         ? { content: '', images: previousResponse.images, tools: previousResponse.tools?.filter(tool => tool.image) }
         : undefined;
-      const next = { ...current.current, sessions: current.current.sessions.map(session => session.id === id ? { ...session, ...systemPromptPatch, title: previous.length || (session.title && session.title !== '新对话') ? session.title : prompt.slice(0, 30), updatedAt: Date.now(), entries: [...previous, user, response], responseItems: historyBefore,
+      const next = { ...current.current, sessions: current.current.sessions.map(session => session.id === id ? { ...session, ...systemPromptPatch, title: previous.length || (session.title && session.title !== '新对话') ? session.title : prompt.slice(0, 30), updatedAt: Date.now(), entries: [...previous.map(entry => entry.continuable ? { ...entry, continuable: false } : entry), user, response], responseItems: historyBefore,
         ...(galleryEntry ? { galleryEntries: [...(session.galleryEntries || []), galleryEntry] } : {}) } : session) };
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
       current.current = next;
@@ -272,6 +281,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
           const durationMs = turnRequests.reduce((total, item) => total + (item.durationMs || 0), 0);
           return { ...session, requests, entries: session.entries.map(entry => entry.id === response.id ? { ...entry, usage: sumUsage(turnRequests), durationMs: durationMs || undefined } : entry) };
         }); },
+        onLimit: () => { if (active() && !abort.signal.aborted) updateResponse(entry => ({ ...entry, continuable: true })); },
         loadImage: imageId => storage.images?.loadImage(id, imageId) ?? Promise.resolve(null),
         saveImage: async (blob, name) => {
           abort.signal.throwIfAborted();
@@ -316,7 +326,11 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
         }
         if (!abort.signal.aborted || (reportStaleFailure && generation.current !== targetGeneration)) throw error;
       }
-      if (active() && abort.signal.aborted) updateResponse(entry => ({ ...entry, content: `${entry.content}${entry.content ? '\n\n' : ''}已停止。`, activity: [...(entry.activity || []), { id: crypto.randomUUID(), type: 'text', text: '已停止。' }], tools: entry.tools?.map(tool => tool.status === 'running' ? { ...tool, status: 'error', result: '已停止' } : tool) }));
+      if (active() && abort.signal.aborted) {
+        const source = typeof abort.signal.reason === 'string' ? abort.signal.reason : 'user_stop';
+        const message = optionsRef.current?.interruptionMessage?.(source) ?? '已停止。';
+        updateResponse(entry => ({ ...entry, content: `${entry.content}${entry.content ? '\n\n' : ''}${message}`, activity: [...(entry.activity || []), { id: crypto.randomUUID(), type: 'text', text: message }], tools: entry.tools?.map(tool => tool.status === 'running' ? { ...tool, status: 'error', result: message } : tool) }));
+      }
       else if (active() && published) setExecutionError({ message: error instanceof Error ? error.message : String(error) });
     } finally {
       if (active()) {
@@ -361,7 +375,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       : history.slice(0, marker !== undefined && marker >= 0 && marker <= history.length ? marker : 0);
     const snapshotBeforeLoad = current.current;
     const targetGeneration = generation.current;
-    const lock = {};
+    const lock = { cancelled: false };
     regeneration.current = lock;
     setBusy(true);
     setExecutionError(null);
@@ -372,10 +386,14 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
         if (!blob) throw new Error(`Image attachment not found: ${image.name}`);
         return { image, blob };
       }));
-      if (!mounted.current || generation.current !== targetGeneration || current.current !== snapshotBeforeLoad || request.current || savingRef.current) return;
+      if (lock.cancelled || !mounted.current || generation.current !== targetGeneration || current.current !== snapshotBeforeLoad || request.current || savingRef.current) return;
       const assistantEntry = active.entries.at(-1)!;
       const beforeRegenerate = optionsRef.current?.beforeRegenerate;
       const allowed = beforeRegenerate ? await beforeRegenerate(structuredClone({ session: active, userEntry: user, assistantEntry })) : true;
+      if (lock.cancelled) {
+        if (mounted.current && beforeRegenerate) setExecutionError({ message: 'Regeneration was stopped during host validation. Host side effects may not have been rolled back.' });
+        return;
+      }
       if (!mounted.current || generation.current !== targetGeneration || current.current !== snapshotBeforeLoad || request.current || savingRef.current) {
         if (mounted.current) setExecutionError({ message: 'Conversation or storage changed during regeneration. Host side effects may not have been rolled back.' });
         return;
@@ -464,6 +482,16 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       setQueue(queue.current.filter(item => item.sessionId !== id));
       return pending;
     },
+    flush: async () => {
+      if (regeneration.current || request.current || savingRef.current || loadingRef.current || loadError) throw new Error('Cannot flush while the assistant is busy or storage is unavailable.');
+      if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+      await save(current.current);
+      if (lastSaveError.current !== null) {
+        const previous = lastSaveError.current;
+        lastSaveError.current = null;
+        setConfigError(error => error === previous ? '' : error);
+      }
+    },
     canRegenerate: !busy && !loading && !saving && !loadError && canRedo,
     send: async (prompt, attachments = []) => {
       if (regeneration.current) return;
@@ -486,7 +514,10 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
         }
       }
     },
-    stop: () => request.current?.abort(),
+    stop: source => {
+      if (regeneration.current) regeneration.current.cancelled = true;
+      request.current?.abort(source ?? 'user_stop');
+    },
     newSession: startSession,
     startSession,
     setSessionTools,

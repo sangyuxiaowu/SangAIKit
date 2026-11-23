@@ -148,6 +148,7 @@ export interface AssistantController {
   queuedMessages?: QueuedMessage[];
   removeQueuedMessage?: (id: string) => void;
   takeQueuedMessages?: () => QueuedMessage[];
+  flush?: () => Promise<void>;
   send: (prompt: string, attachments?: ImageUpload[]) => Promise<void>;
   stop: (source?: 'user_stop' | 'panel_closed') => void;
   newSession: (options?: StartSessionOptions) => Promise<string | void>;

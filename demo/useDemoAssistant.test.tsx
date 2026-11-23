@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
-import { AiSettings, DEFAULT_SETTINGS, createEndpoint, createImageModel, createModel, normalizeConfig, resolveSelection, useAssistant, type AiConfig, type AssistantController, type AssistantRunner, type AssistantStorage, type UseAssistantOptions } from '../src';
+import { AiAssistant, AiSettings, DEFAULT_SETTINGS, createEndpoint, createImageModel, createModel, normalizeConfig, resolveSelection, useAssistant, type AiConfig, type AssistantController, type AssistantRunner, type AssistantStorage, type UseAssistantOptions } from '../src';
 import { forkDemoConversation, loadDemoImage, useDemoAssistant } from './useDemoAssistant';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
@@ -86,6 +86,23 @@ it('blocks competing operations while the host callback is pending', async () =>
     await act(async () => { release(true); await task!; });
     expect(fixture.runner).toHaveBeenCalledOnce();
     expect(fixture.assistant.busy).toBe(false);
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('waits for an in-progress host callback and does not regenerate after stop', async () => {
+  let release: (allowed: boolean) => void = () => {};
+  const fixture = regenerationFixture({ beforeRegenerate: () => new Promise<boolean>(resolve => { release = resolve; }) });
+  try {
+    await act(async () => fixture.render());
+    let task: Promise<void>;
+    await act(async () => { task = fixture.assistant.regenerate(); });
+    await act(async () => fixture.assistant.stop());
+    expect(fixture.assistant.busy).toBe(true);
+    await act(async () => { release(true); await task!; });
+    expect(fixture.runner).not.toHaveBeenCalled();
+    expect(fixture.assistant.busy).toBe(false);
+    expect(fixture.assistant.executionError?.message).toContain('side effects may not have been rolled back');
+    expect(fixture.assistant.sessions).toEqual(fixture.snapshot.sessions);
   } finally { await act(async () => fixture.root.unmount()); }
 });
 
@@ -190,6 +207,92 @@ it('restores queued messages when their initial save fails', async () => {
     expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'Done']);
     expect(assistant!.configError).toContain('Disk full');
   } finally { await act(async () => root.unmount()); }
+});
+
+it('rejects flush until the active request stops', async () => {
+  const fixture = regenerationFixture({ messageQueue: true });
+  vi.mocked(fixture.runner).mockImplementationOnce(async (_entries, events) => new Promise((_resolve, reject) => {
+    events.signal.addEventListener('abort', () => reject(events.signal.reason), { once: true });
+  }));
+  try {
+    await act(async () => fixture.render());
+    let task: Promise<void>;
+    await act(async () => { task = fixture.assistant.send('Question'); });
+    await expect(fixture.assistant.flush!()).rejects.toThrow('busy');
+    await act(async () => { fixture.assistant.stop(); await task!; });
+    await act(async () => { await fixture.assistant.flush!(); });
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('flushes pending session changes and surfaces persistence errors', async () => {
+  const fixture = regenerationFixture();
+  try {
+    await act(async () => fixture.render());
+    await act(async () => { await fixture.assistant.renameSession('session-1', 'Renamed'); });
+    await act(async () => { await fixture.assistant.flush!(); });
+    expect(vi.mocked(fixture.storage.save).mock.calls.at(-1)?.[0].sessions[0].title).toBe('Renamed');
+    vi.mocked(fixture.storage.save).mockRejectedValueOnce(new Error('Disk unavailable'));
+    await act(async () => { await expect(fixture.assistant.flush!()).rejects.toThrow('Disk unavailable'); });
+    expect(fixture.assistant.configError).toContain('Disk unavailable');
+    await act(async () => { await fixture.assistant.flush!(); });
+    expect(fixture.assistant.configError).toBe('');
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('keeps the existing narrow stop callback compatible with AssistantController', () => {
+  const stop = vi.fn<(source?: 'user_stop' | 'panel_closed') => void>();
+  const controller: Pick<AssistantController, 'stop'> = { stop };
+  controller.stop('panel_closed');
+  expect(stop).toHaveBeenCalledWith('panel_closed');
+});
+
+it('marks a real Responses sender turn continuable when it reaches the tool limit', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(
+    `event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: {
+      status: 'completed', output: [{ type: 'function_call', call_id: 'call-1', name: 'read_workspace', arguments: '{}' }]
+    } })}\n\n`,
+    { headers: { 'Content-Type': 'text/event-stream' } }
+  )));
+  const endpoint = createEndpoint('custom');
+  endpoint.endpoint = 'https://example.com/v1';
+  endpoint.models[0].modelId = 'test-model';
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '', maxToolRounds: 1 };
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  let assistant: AssistantController;
+  function Harness() {
+    assistant = useDemoAssistant(config);
+    return <AiAssistant assistant={assistant} floating={{ style: { left: 20, top: 20, width: 420, height: 640 }, minimized: false,
+      setMinimized: () => {}, headerEvents: { onPointerDown: () => {} }, resizeEvents: { onPointerDown: () => {} }, resizeByKeyboard: () => {} }}
+      language="zh" open title="助手" emptyTitle="就绪" emptyDescription="开始" quickSnippets={[]}
+      active={{ model: endpoint.models[0] }} loadImage={async () => null} createImageUpload={async () => { throw new Error('unused'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined} renderMarkdown={text => <p>{text}</p>}
+      renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null} />;
+  }
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Harness />));
+    await act(async () => { await assistant!.send('Inspect workspace'); });
+    expect(assistant!.executionError).toBeNull();
+    expect(assistant!.entries.at(-1)?.continuable).toBe(true);
+    expect(assistant!.entries.at(-1)?.content).toContain('工具调用上限');
+    expect(host.querySelector('.cf-ai-continue-btn')?.textContent).toContain('继续');
+    expect(fetch).toHaveBeenCalledOnce();
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});
+
+it('marks a limited response as continuable and clears it on the next turn', async () => {
+  const fixture = regenerationFixture();
+  vi.mocked(fixture.runner).mockImplementationOnce(async (_entries, events) => { events.onText('Limit'); events.onLimit(); });
+  try {
+    await act(async () => fixture.render());
+    await act(async () => { await fixture.assistant.send('Continue the work'); });
+    expect(fixture.assistant.entries.at(-1)?.continuable).toBe(true);
+    await act(async () => { await fixture.assistant.send('Continue'); });
+    expect(fixture.assistant.entries.at(-3)?.continuable).toBe(false);
+  } finally { await act(async () => fixture.root.unmount()); }
 });
 
 it('yields the local demo after its simulated tool batch', async () => {

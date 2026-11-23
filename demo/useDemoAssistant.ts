@@ -330,7 +330,7 @@ export function useDemoAssistant(
         instructions: activeSystemPrompt, builtIn: { config, features, loadImage: events.loadImage, saveImage: events.saveImage, onImage: image => { generatedImage ??= image; } },
         onRequest,
         maxOutputTokens: model.maxTokens, onReasoning: events.onReasoning, onUsage: events.onUsage,
-        history: events.history, onHistory: events.onHistory, shouldYield: events.shouldYield,
+        history: events.history, onHistory: events.onHistory, onLimit: events.onLimit, shouldYield: events.shouldYield,
         supportsVision: model.supportsVision, loadImage: events.loadImage,
         onTool: tool => { if (tool.name === 'generate_image' && tool.status === 'running') generatedImage = undefined; events.onTool(tool.name === 'generate_image' && tool.status === 'success' && generatedImage ? { ...tool, image: generatedImage } : tool); },
         tools: hostTools,

@@ -56,6 +56,7 @@ export interface ResponsesConfig {
   onRequest?: (request: ResponsesRequestSnapshot) => void;
   history?: unknown[];
   onHistory?: (items: unknown[]) => void;
+  onLimit?: () => void;
   supportsVision?: boolean;
   loadImage?: (imageId: string) => Promise<Blob | null>;
   onUsage?: (request: RequestUsage) => void;
@@ -133,7 +134,7 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
     });
     const input: ResponseInputItem[] = [...sanitizeResponseItems((config.history || []) as ResponseInputItem[]), ...newMessages];
     await runToolLoop<ResponseInputItem, Extract<Response['output'][number], { type: 'function_call' }>>({
-      input, signal, maxRounds, onText, onHistory: config.onHistory, onLimit: () => onText(limitMessage), shouldYield: config.shouldYield,
+      input, signal, maxRounds, onText, onHistory: config.onHistory, onLimit: () => { config.onLimit?.(); onText(limitMessage); }, shouldYield: config.shouldYield,
       cancelledMessage: '操作已取消。', limitMessage,
       assistantMessage: content => ({ role: 'assistant', content }),
       request: async history => {
