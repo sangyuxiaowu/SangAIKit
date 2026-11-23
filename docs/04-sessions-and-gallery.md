@@ -27,7 +27,26 @@
 - 重新生成按钮默认仅出现在**最后一条已完成的 AI 回复**上；宿主可通过 `assistant.canRegenerate` 控制显示。
 - 通用控制器重新发送最近一条用户消息，复用其图片附件，并截断该轮的会话上下文；历史会话也可重新生成。旧会话缺少原生历史截断标记时，会根据消息重建上下文，无法完整恢复原生工具和思考记录。
 - 原回复中的图片引用保留在会话画廊中，重新生成不会删除已生成的图片。
-- 已执行的外部操作不会自动撤销，重做可能再次调用工具或产生费用。需要回滚外部状态的宿主应自行实现相应控制；自动重试仍不会重复执行包含工具的轮次。
+- 默认允许重新生成和手动重试，即使本轮包含工具操作。重做可能再次调用工具或产生费用，SDK 不会自动撤销外部操作。
+- 宿主可通过 `beforeRegenerate` 在每次执行前检查会话和消息，并自行回退副作用。返回 `true` 后才重置本轮并执行；返回 `false` 或抛错时不会修改对话或发起请求，抛出的错误会显示在对话中。
+- 回调期间 SDK 会阻止重复操作及会话切换；若宿主更换存储适配器，旧操作不会继续执行。外部操作与会话保存并非原子事务：即使宿主回退成功，后续保存仍可能失败，SDK 会报告错误，但不会声称外部状态已自动回滚。宿主应根据业务处理失败和恢复。
+
+```tsx
+const assistant = useAssistant(runner, storage, {
+  beforeRegenerate: async ({ session, userEntry, assistantEntry }) => {
+    if (!await hostCanRedo(session, userEntry, assistantEntry)) return false;
+    await hostUndoEffects(session, assistantEntry);
+    return true;
+  }
+});
+
+const viewAssistant = {
+  ...assistant,
+  canRegenerate: assistant.canRegenerate !== false && hostAllowsRedo
+};
+```
+
+`viewAssistant` 可传给 `AiAssistant` 提前控制入口显示；该标志不是安全校验，实际执行时仍由 `beforeRegenerate` 检查。回调收到的是会话和消息的快照副本。
 
 ---
 

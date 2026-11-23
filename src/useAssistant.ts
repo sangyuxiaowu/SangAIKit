@@ -25,6 +25,13 @@ export interface UseAssistantOptions {
   /** Optional host feature switches (checks features.placeholders !== false) */
   features?: Partial<AiFeatures>;
   messageQueue?: boolean;
+  beforeRegenerate?: (context: RegenerateContext) => boolean | Promise<boolean>;
+}
+
+export interface RegenerateContext {
+  session: AssistantSession;
+  userEntry: ChatEntry;
+  assistantEntry: ChatEntry;
 }
 
 export type AssistantRunner = (messages: ChatEntry[], events: {
@@ -57,6 +64,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const current = useRef(snapshot);
   const [loading, setLoading] = useState(true);
+  const loadingRef = useRef(true);
   const [loadError, setLoadError] = useState('');
   const [configError, setConfigError] = useState('');
   const [executionError, setExecutionError] = useState<{ message: string } | null>(null);
@@ -72,6 +80,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   const pendingSave = useRef(Promise.resolve());
   const mounted = useRef(false);
   const generation = useRef(0);
+  const regeneration = useRef<object | null>(null);
   const redo = useRef<{ sessionId: string; entryId: string; previousHistory: unknown[] } | null>(null);
   const runnerRef = useRef(runner);
   runnerRef.current = runner;
@@ -99,6 +108,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   };
   const reload = async () => {
     const targetGeneration = generation.current;
+    loadingRef.current = true;
     setLoading(true);
     setLoadError('');
     try {
@@ -119,13 +129,13 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       if (interrupted) void save(next).catch(() => {});
     } catch (error) {
       if (mounted.current && generation.current === targetGeneration) setLoadError(error instanceof Error ? error.message : 'Unable to load conversations.');
-    } finally { if (mounted.current && generation.current === targetGeneration) setLoading(false); }
+    } finally { if (mounted.current && generation.current === targetGeneration) { loadingRef.current = false; setLoading(false); } }
   };
 
   useEffect(() => {
     generation.current++;
     mounted.current = true;
-    setBusy(false);
+    setBusy(Boolean(regeneration.current));
     setSaving(false);
     savingRef.current = false;
     setExecutionError(null);
@@ -151,7 +161,8 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     reuseAttachments = false,
     previousResponse?: ChatEntry,
     preservedPlaceholders?: Pick<ChatEntry, 'rawContent' | 'sentContent' | 'placeholders'>,
-    reservedMessages?: (QueuedMessage & { sessionId: string })[]
+    reservedMessages?: (QueuedMessage & { sessionId: string })[],
+    reportStaleFailure = false
   ) => {
     if (request.current || savingRef.current || loading || loadError) return;
     if (attachments.length && !storage.images) throw new Error('Image storage is unavailable.');
@@ -300,7 +311,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
           transitionQueue.current = [];
           setQueue([...reservedMessages, ...queue.current]);
         }
-        if (!abort.signal.aborted) throw error;
+        if (!abort.signal.aborted || (reportStaleFailure && generation.current !== targetGeneration)) throw error;
       }
       if (active() && abort.signal.aborted) updateResponse(entry => ({ ...entry, content: `${entry.content}${entry.content ? '\n\n' : ''}已停止。`, activity: [...(entry.activity || []), { id: crypto.randomUUID(), type: 'text', text: '已停止。' }], tools: entry.tools?.map(tool => tool.status === 'running' ? { ...tool, status: 'error', result: '已停止' } : tool) }));
       else if (active() && published) setExecutionError({ message: error instanceof Error ? error.message : String(error) });
@@ -330,12 +341,11 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   };
   const session = snapshot.sessions.find(item => item.id === snapshot.activeSessionId) || snapshot.sessions[0];
   const previousUserIndex = session.entries.map(entry => entry.role).lastIndexOf('user');
-  const hasToolEffects = previousUserIndex >= 0 && session.entries.slice(previousUserIndex + 1).some(entry => entry.tools?.length);
   const canRedo = previousUserIndex >= 0 && session.entries.at(-1)?.role === 'assistant';
   const regenerate = async () => {
     const checkpoint = redo.current;
     const active = current.current.sessions.find(item => item.id === current.current.activeSessionId);
-    if (!active || request.current || savingRef.current || loading || loadError || active.entries.at(-1)?.role !== 'assistant') return;
+    if (!active || regeneration.current || request.current || savingRef.current || loadingRef.current || loadError || active.entries.at(-1)?.role !== 'assistant') return;
     const index = active.entries.map(entry => entry.role).lastIndexOf('user');
     if (index < 0) return;
     const user = active.entries[index];
@@ -348,6 +358,11 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       : history.slice(0, marker !== undefined && marker >= 0 && marker <= history.length ? marker : 0);
     const snapshotBeforeLoad = current.current;
     const targetGeneration = generation.current;
+    const lock = {};
+    regeneration.current = lock;
+    setBusy(true);
+    setExecutionError(null);
+    let approved = false;
     try {
       const attachments = await Promise.all((user.images ?? []).map(async image => {
         const blob = await storage.images?.loadImage(active.id, image.id);
@@ -355,6 +370,15 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
         return { image, blob };
       }));
       if (!mounted.current || generation.current !== targetGeneration || current.current !== snapshotBeforeLoad || request.current || savingRef.current) return;
+      const assistantEntry = active.entries.at(-1)!;
+      const beforeRegenerate = optionsRef.current?.beforeRegenerate;
+      const allowed = beforeRegenerate ? await beforeRegenerate(structuredClone({ session: active, userEntry: user, assistantEntry })) : true;
+      if (!mounted.current || generation.current !== targetGeneration || current.current !== snapshotBeforeLoad || request.current || savingRef.current) {
+        if (mounted.current) setExecutionError({ message: 'Conversation or storage changed during regeneration. Host side effects may not have been rolled back.' });
+        return;
+      }
+      if (!allowed) return;
+      approved = true;
       const preservedPlaceholders = user.placeholders?.length
         ? {
             rawContent: user.rawContent ?? user.content,
@@ -362,14 +386,21 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
             placeholders: structuredClone(user.placeholders)
           }
         : undefined;
-      await run(user.rawContent ?? user.content, previous, attachments, historyBefore, true, active.entries.at(-1), preservedPlaceholders);
+      regeneration.current = null;
+      await run(user.rawContent ?? user.content, previous, attachments, historyBefore, true, active.entries.at(-1), preservedPlaceholders, undefined, true);
+      if (mounted.current && generation.current !== targetGeneration) setExecutionError({ message: 'Storage changed during regeneration. Host side effects may not have been rolled back.' });
     } catch (error) {
-      if (mounted.current && generation.current === targetGeneration && current.current === snapshotBeforeLoad) setExecutionError({ message: error instanceof Error ? error.message : String(error) });
+      if (mounted.current) setExecutionError({ message: `${error instanceof Error ? error.message : String(error)}${(approved && optionsRef.current?.beforeRegenerate) || generation.current !== targetGeneration ? ' Host side effects may not have been rolled back.' : ''}` });
+    } finally {
+      if (regeneration.current === lock) {
+        regeneration.current = null;
+        if (mounted.current) setBusy(false);
+      }
     }
   };
 
   const startSession = async (sessionOptions?: StartSessionOptions): Promise<string | void> => {
-    if (request.current || savingRef.current) return;
+    if (regeneration.current || request.current || savingRef.current) return;
     redo.current = null;
     const targetGeneration = generation.current;
     let next = createSession(sessionOptions);
@@ -384,7 +415,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
         optionsRef.current?.features,
         'system'
       );
-      if (!mounted.current || generation.current !== targetGeneration) return;
+      if (!mounted.current || generation.current !== targetGeneration || regeneration.current) return;
       if (resolvedSystem.placeholders.length) {
         next = {
           ...next,
@@ -404,7 +435,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   };
 
   const setSessionTools = async (toolNames: string[] | undefined, sessionId?: string): Promise<void> => {
-    if (savingRef.current) return;
+    if (regeneration.current || savingRef.current) return;
     const targetId = sessionId ?? current.current.activeSessionId;
     if (!current.current.sessions.some(item => item.id === targetId)) return;
     const normalized = toolNames === undefined ? undefined : [...new Set(toolNames.map(name => name.trim()).filter(Boolean))];
@@ -421,8 +452,9 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     busy, loading, saving, loadError, keyError: false, configError, executionError, confirmation: null,
     messageQueueEnabled: options?.messageQueue === true,
     queuedMessages: queuedMessages.filter(item => item.sessionId === snapshot.activeSessionId),
-    removeQueuedMessage: id => setQueue(queue.current.filter(item => item.id !== id)),
+    removeQueuedMessage: id => { if (!regeneration.current) setQueue(queue.current.filter(item => item.id !== id)); },
     takeQueuedMessages: () => {
+      if (regeneration.current) return [];
       const id = current.current.activeSessionId;
       const pending = [...transitionQueue.current.filter(item => item.sessionId === id), ...queue.current.filter(item => item.sessionId === id)];
       transitionQueue.current = transitionQueue.current.filter(item => item.sessionId !== id);
@@ -431,6 +463,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     },
     canRegenerate: !busy && !loading && !saving && !loadError && canRedo,
     send: async (prompt, attachments = []) => {
+      if (regeneration.current) return;
       const active = current.current.sessions.find(item => item.id === current.current.activeSessionId);
       if (request.current && active) {
         if (optionsRef.current?.messageQueue !== true) return;
@@ -454,10 +487,10 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     newSession: startSession,
     startSession,
     setSessionTools,
-    selectSession: async id => { if (!request.current && !savingRef.current && current.current.sessions.some(item => item.id === id)) { redo.current = null; update({ ...current.current, activeSessionId: id }, true); setExecutionError(null); } },
-    renameSession: async (id, title) => modifySession(id, item => ({ ...item, title, updatedAt: Date.now() }), true),
+    selectSession: async id => { if (!regeneration.current && !request.current && !savingRef.current && current.current.sessions.some(item => item.id === id)) { redo.current = null; update({ ...current.current, activeSessionId: id }, true); setExecutionError(null); } },
+    renameSession: async (id, title) => { if (!regeneration.current) modifySession(id, item => ({ ...item, title, updatedAt: Date.now() }), true); },
     deleteSession: async id => {
-      if (request.current || savingRef.current) return;
+      if (regeneration.current || request.current || savingRef.current) return;
       const targetGeneration = generation.current;
       const remaining = current.current.sessions.filter(item => item.id !== id);
       if (!remaining.length) remaining.push(createSession());
@@ -474,7 +507,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       finally { if (mounted.current && generation.current === targetGeneration) { savingRef.current = false; setSaving(false); } }
     },
     ...(storage.images ? { deleteImages: async (images: { sessionId: string; imageId: string }[]) => {
-      if (request.current || savingRef.current) return false;
+      if (regeneration.current || request.current || savingRef.current) return false;
       const targetGeneration = generation.current;
       const keys = new Set(images.map(image => `${image.sessionId}:${image.imageId}`));
       const next = { ...current.current, sessions: current.current.sessions.map(item => {
@@ -508,11 +541,9 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       } catch (error) { if (mounted.current && generation.current === targetGeneration) setConfigError(error instanceof Error ? error.message : 'Unable to delete images.'); return false; }
       finally { if (mounted.current && generation.current === targetGeneration) { savingRef.current = false; setSaving(false); } }
     } } : {}),
-    reloadConfig: reload,
+    reloadConfig: async () => { if (!regeneration.current) await reload(); },
     clearExecutionError: () => setExecutionError(null),
     retry: async () => {
-      if (hasToolEffects) { setExecutionError({ message: '本轮包含工具操作，请检查已完成的操作后重新发起请求。' }); return; }
-      if (!redo.current || session.entries[previousUserIndex]?.images?.length) { setExecutionError({ message: '无法安全重试本轮，请检查会话后重新发起请求。' }); return; }
       await regenerate();
     },
     regenerate

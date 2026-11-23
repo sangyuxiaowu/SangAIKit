@@ -4,10 +4,142 @@ import { createRoot } from 'react-dom/client';
 import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
-import { AiSettings, DEFAULT_SETTINGS, createEndpoint, createImageModel, createModel, normalizeConfig, resolveSelection, type AiConfig, type AssistantController } from '../src';
+import { AiSettings, DEFAULT_SETTINGS, createEndpoint, createImageModel, createModel, normalizeConfig, resolveSelection, useAssistant, type AiConfig, type AssistantController, type AssistantRunner, type AssistantStorage, type UseAssistantOptions } from '../src';
 import { forkDemoConversation, loadDemoImage, useDemoAssistant } from './useDemoAssistant';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+function regenerationFixture(options?: UseAssistantOptions) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const session = {
+    id: 'session-1', title: 'First', updatedAt: 1,
+    entries: [
+      { id: 'user-1', role: 'user' as const, content: 'Question' },
+      { id: 'assistant-1', role: 'assistant' as const, content: 'Answer', tools: [{ id: 'tool-1', name: 'write', arguments: '{}', status: 'success' as const }] }
+    ],
+    requests: [], responseItems: [{ role: 'user', content: 'Question' }, { role: 'assistant', content: 'Answer' }]
+  };
+  const snapshot = { sessions: [session, { ...session, id: 'session-2' }], activeSessionId: session.id };
+  const storage: AssistantStorage = { load: vi.fn(async () => structuredClone(snapshot)), save: vi.fn(async () => {}) };
+  const runner = vi.fn<AssistantRunner>(async (_entries, events) => { events.onText('New answer'); });
+  const root = createRoot(document.createElement('div'));
+  let assistant: AssistantController;
+  function Harness({ currentStorage }: { currentStorage: AssistantStorage }) { assistant = useAssistant(runner, currentStorage, options); return null; }
+  return { root, storage, runner, snapshot, get assistant() { return assistant; }, render: (currentStorage = storage) => root.render(<Harness currentStorage={currentStorage} />) };
+}
+
+it('allows retry with tools by default and validates every approved regeneration', async () => {
+  const beforeRegenerate = vi.fn<NonNullable<UseAssistantOptions['beforeRegenerate']>>(async () => true);
+  const fixture = regenerationFixture({ beforeRegenerate });
+  try {
+    await act(async () => fixture.render());
+    await act(async () => { await fixture.assistant.retry(); });
+    expect(beforeRegenerate).toHaveBeenCalledOnce();
+    expect(beforeRegenerate.mock.calls[0][0]).toMatchObject({ session: { id: 'session-1' }, userEntry: { id: 'user-1' }, assistantEntry: { id: 'assistant-1', tools: [{ id: 'tool-1' }] } });
+    expect(fixture.runner).toHaveBeenCalledOnce();
+    expect(fixture.assistant.entries.map(entry => entry.content)).toEqual(['Question', 'New answer']);
+    await act(async () => { await fixture.assistant.regenerate(); });
+    expect(beforeRegenerate).toHaveBeenCalledTimes(2);
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('keeps the conversation unchanged when the host rejects or throws', async () => {
+  const beforeRegenerate = vi.fn().mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('Host refused'));
+  const fixture = regenerationFixture({ beforeRegenerate });
+  try {
+    await act(async () => fixture.render());
+    await act(async () => { await fixture.assistant.regenerate(); });
+    expect(fixture.assistant.sessions).toEqual(fixture.snapshot.sessions);
+    expect(fixture.runner).not.toHaveBeenCalled();
+    await act(async () => { await fixture.assistant.retry(); });
+    expect(fixture.assistant.sessions).toEqual(fixture.snapshot.sessions);
+    expect(fixture.assistant.executionError?.message).toContain('Host refused');
+    expect(fixture.runner).not.toHaveBeenCalled();
+    expect(fixture.storage.save).not.toHaveBeenCalled();
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('blocks competing operations while the host callback is pending', async () => {
+  let release: (allowed: boolean) => void = () => {};
+  const beforeRegenerate = vi.fn(() => new Promise<boolean>(resolve => { release = resolve; }));
+  const fixture = regenerationFixture({ beforeRegenerate });
+  try {
+    await act(async () => fixture.render());
+    let task: Promise<void>;
+    await act(async () => { task = fixture.assistant.regenerate(); });
+    expect(fixture.assistant.busy).toBe(true);
+    expect(fixture.assistant.canRegenerate).toBe(false);
+    await act(async () => {
+      await fixture.assistant.regenerate();
+      await fixture.assistant.send('Other');
+      await fixture.assistant.selectSession('session-2');
+      await fixture.assistant.startSession?.();
+      await fixture.assistant.renameSession('session-1', 'Changed');
+      await fixture.assistant.deleteSession('session-1');
+      await fixture.assistant.setSessionTools?.(['other']);
+      await fixture.assistant.reloadConfig();
+    });
+    expect(beforeRegenerate).toHaveBeenCalledOnce();
+    expect(fixture.assistant.sessions).toEqual(fixture.snapshot.sessions);
+    expect(fixture.assistant.activeSessionId).toBe('session-1');
+    expect(fixture.runner).not.toHaveBeenCalled();
+    await act(async () => { release(true); await task!; });
+    expect(fixture.runner).toHaveBeenCalledOnce();
+    expect(fixture.assistant.busy).toBe(false);
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('does not execute after storage changes during host validation', async () => {
+  let release: (allowed: boolean) => void = () => {};
+  const fixture = regenerationFixture({ beforeRegenerate: () => new Promise<boolean>(resolve => { release = resolve; }) });
+  const replacement: AssistantStorage = { load: vi.fn(async () => structuredClone(fixture.snapshot)), save: vi.fn(async () => {}) };
+  try {
+    await act(async () => fixture.render());
+    let task: Promise<void>;
+    await act(async () => { task = fixture.assistant.regenerate(); });
+    await act(async () => fixture.render(replacement));
+    expect(fixture.assistant.busy).toBe(true);
+    await act(async () => { release(true); await task!; });
+    expect(fixture.runner).not.toHaveBeenCalled();
+    expect(replacement.save).not.toHaveBeenCalled();
+    expect(fixture.assistant.executionError?.message).toContain('side effects may not have been rolled back');
+    expect(fixture.assistant.busy).toBe(false);
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('reports failed persistence without claiming host side effects were rolled back', async () => {
+  const fixture = regenerationFixture({ beforeRegenerate: async () => true });
+  vi.mocked(fixture.storage.save).mockRejectedValueOnce(new Error('Disk unavailable'));
+  try {
+    await act(async () => fixture.render());
+    await act(async () => { await fixture.assistant.regenerate(); });
+    expect(fixture.runner).not.toHaveBeenCalled();
+    expect(fixture.assistant.sessions).toEqual(fixture.snapshot.sessions);
+    expect(fixture.assistant.executionError?.message).toContain('Disk unavailable');
+    expect(fixture.assistant.executionError?.message).toContain('side effects may not have been rolled back');
+    expect(fixture.assistant.configError).toContain('Disk unavailable');
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
+it('reports a failed regeneration save even when storage changes during that save', async () => {
+  let rejectSave: (error: Error) => void = () => {};
+  let saveStarted: () => void = () => {};
+  const started = new Promise<void>(resolve => { saveStarted = resolve; });
+  const fixture = regenerationFixture({ beforeRegenerate: async () => true });
+  vi.mocked(fixture.storage.save).mockImplementationOnce(() => { saveStarted(); return new Promise<void>((_resolve, reject) => { rejectSave = reject; }); });
+  const replacement: AssistantStorage = { load: vi.fn(async () => structuredClone(fixture.snapshot)), save: vi.fn(async () => {}) };
+  try {
+    await act(async () => fixture.render());
+    let task: Promise<void>;
+    await act(async () => { task = fixture.assistant.regenerate(); await started; });
+    await act(async () => fixture.render(replacement));
+    await act(async () => { rejectSave(new Error('Disk unavailable')); await task!; });
+    expect(fixture.runner).not.toHaveBeenCalled();
+    expect(fixture.assistant.sessions).toEqual(fixture.snapshot.sessions);
+    expect(fixture.assistant.executionError?.message).toContain('Disk unavailable');
+    expect(fixture.assistant.executionError?.message).toContain('side effects may not have been rolled back');
+  } finally { await act(async () => fixture.root.unmount()); }
+});
 
 it('yields the local demo after its simulated tool batch', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -310,7 +442,7 @@ it('allows regeneration of the default local demo reply with its simulated tool'
     expect(assistant!.entries[1].tools?.[0].name).toBe('demo_context');
     expect(assistant!.canRegenerate).toBe(true);
     const firstReply = assistant!.entries[1].id;
-    await act(async () => { const task = assistant!.regenerate(); await vi.runAllTimersAsync(); await task; });
+    await act(async () => { const task = assistant!.retry(); await vi.runAllTimersAsync(); await task; });
     expect(assistant!.entries[1].id).not.toBe(firstReply);
     expect(assistant!.entries[1].content).toContain('Test');
     expect(assistant!.entries[1].tools?.[0].name).toBe('demo_context');

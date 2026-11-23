@@ -55,4 +55,4 @@ export { createIndexedDbImageStore } from './imageStore';
 export type { ImageStore } from './imageStore';
 export type { ToolCall, ToolLoopOptions, ToolLoopResponse } from './toolLoop';
 export type { KeyBackupOptions } from './encryption';
-export type { AssistantRunner, AssistantSnapshot, AssistantStorage, UseAssistantOptions } from './useAssistant';
+export type { AssistantRunner, AssistantSnapshot, AssistantStorage, RegenerateContext, UseAssistantOptions } from './useAssistant';
