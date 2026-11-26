@@ -43,7 +43,8 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
   createEndpoint, createModel, normalizeConfig, resolveSelection, defaults,
   renderImageModels, renderBackgroundRemoval, renderFonts, renderSkills, renderEncryption, showTurnLimits = true, supportsVision = true, recommendedSnippets = [], notice }: SettingsProps) {
   const { systemPrompt: SYSTEM_PROMPT, imageToolPrompt: DEFAULT_IMAGE_TOOL_PROMPT, quickSnippets: DEFAULT_QUICK_SNIPPETS,
-    maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES } = defaults;
+    maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES,
+    askQuestionTimeoutSeconds: DEFAULT_ASK_QUESTION_TIMEOUT = 0 } = defaults;
   const resolvedTheme = useResolvedTheme(theme);
   const [draft, setDraft] = useState(() => structuredClone(config));
   const draftRef = useRef(draft);
@@ -529,7 +530,7 @@ const ToggleSwitch: React.FC<{
                     </p>
                   </div>
                   <button type="button"
-                    onClick={() => setDraft(prev => ({ ...prev, maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES }))}
+                    onClick={() => setDraft(prev => ({ ...prev, maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES, askQuestionTimeoutSeconds: DEFAULT_ASK_QUESTION_TIMEOUT }))}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-750 text-xs font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
                     title={label('恢复默认限制', 'Reset Turn Limits')}
                     aria-label={label('恢复默认限制', 'Reset Turn Limits')}>
@@ -552,6 +553,17 @@ const ToggleSwitch: React.FC<{
                       onChange={event => setDraft(prev => ({ ...prev, maxImageFailures: event.target.valueAsNumber }))}
                       className={inputClass} />
                   </div>
+                  {features.askQuestions && (
+                    <div className="min-w-0 sm:col-span-2">
+                      <label htmlFor="ai-ask-question-timeout" className={labelClass}>
+                        {label('提问无交互超时（秒，0 为一直等待）', 'Question Inactivity Timeout (s, 0 = wait)')}
+                      </label>
+                      <input id="ai-ask-question-timeout" type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} required
+                        value={Number.isNaN(draft.askQuestionTimeoutSeconds) ? '' : draft.askQuestionTimeoutSeconds ?? DEFAULT_ASK_QUESTION_TIMEOUT}
+                        onChange={event => setDraft(prev => ({ ...prev, askQuestionTimeoutSeconds: event.target.valueAsNumber }))}
+                        className={inputClass} />
+                    </div>
+                  )}
                 </div>
               </section>
             )}

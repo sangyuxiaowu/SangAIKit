@@ -9,16 +9,18 @@ const FEATURE_OPTIONS: { key: keyof AiFeatures; label: string; description: stri
   { key: 'onlineFonts', label: '在线字体', description: '字体管理开启时，允许查询在线字体。' },
   { key: 'backgroundRemoval', label: '抠图', description: '启用本地抠图设置及工具。' },
   { key: 'placeholders', label: '占位符替换', description: '发送前将 {{占位符}} 替换为宿主实时内容并保存赋值快照。' },
-  { key: 'sessionToolPicker', label: '右上角工具设置', description: '是否在助手标题栏右上角显示自带的树形工具选择面板（宿主也可关闭后在输入工具栏插槽自定义）。' }
+  { key: 'sessionToolPicker', label: '右上角工具设置', description: '是否在助手标题栏右上角显示自带的树形工具选择面板（宿主也可关闭后在输入工具栏插槽自定义）。' },
+  { key: 'askQuestions', label: '向用户提问', description: '默认关闭，需主动启用；允许 AI 一次性发起单题或多题交互式提问并支持自定义回复。' }
 ];
 
-type LimitKey = 'maxToolRounds' | 'maxImageFailures';
+type LimitKey = 'maxToolRounds' | 'maxImageFailures' | 'askQuestionTimeoutSeconds';
 
 interface DemoIntegrationSettingsProps {
   features: AiFeatures;
   onFeaturesChange: (features: AiFeatures) => void;
   maxToolRounds: number;
   maxImageFailures: number;
+  askQuestionTimeoutSeconds?: number;
   onLimitChange: (key: LimitKey, value: number) => void;
   validImageModelCount: number;
   skillCount: number;
@@ -27,7 +29,7 @@ interface DemoIntegrationSettingsProps {
 }
 
 export default function DemoIntegrationSettings({
-  features, onFeaturesChange, maxToolRounds, maxImageFailures, onLimitChange,
+  features, onFeaturesChange, maxToolRounds, maxImageFailures, askQuestionTimeoutSeconds = 0, onLimitChange,
   validImageModelCount, skillCount, hostToolNames, onReset
 }: DemoIntegrationSettingsProps) {
   const toolNames = [
@@ -36,7 +38,8 @@ export default function DemoIntegrationSettings({
     ...(features.fontManagement ? ['list_fonts'] : []),
     ...(features.skills && skillCount ? ['skill'] : []),
     ...(features.imageGeneration && validImageModelCount > 1 ? ['list_image_models'] : []),
-    ...(features.imageGeneration && validImageModelCount ? ['generate_image'] : [])
+    ...(features.imageGeneration && validImageModelCount ? ['generate_image'] : []),
+    ...(features.askQuestions ? ['ask_questions'] : [])
   ];
 
   const updateLimit = (key: LimitKey, value: string) => {
@@ -77,8 +80,16 @@ export default function DemoIntegrationSettings({
           aria-label="生图累计失败上限"
         />
       </label>
+      <label>提问无交互超时（秒）
+        <input
+          type="number" min={0} step={1} value={askQuestionTimeoutSeconds}
+          disabled={!features.askQuestions}
+          onChange={event => updateLimit('askQuestionTimeoutSeconds', event.target.value)}
+          aria-label="提问无交互超时（秒）"
+        />
+      </label>
     </div>
-    <p className="demo-limit-note">0 表示无上限；无限制可能增加调用次数和费用。</p>
+    <p className="demo-limit-note">0 表示无上限（提问超时设为 0 表示一直等待用户交互）；无限制可能增加调用次数和费用。</p>
     <div className="demo-effective" aria-live="polite">
       <span>当前工具</span>
       <code>{toolNames.join(' · ')}</code>

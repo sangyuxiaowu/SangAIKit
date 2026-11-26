@@ -38,6 +38,7 @@ import SessionList from 'sang-ai-kit/session-list';
 import ToolDuration from './ToolDuration';
 import ChatScrollbar from 'sang-ai-kit/chat-scrollbar';
 import SessionToolTree from './SessionToolTree';
+import AskQuestionsPanel from './AskQuestionsPanel';
 import type { AssistantActivityEvent as ActivityItem, AssistantViewProps, ComposerController, ImageUpload } from './assistantTypes';
 import { formatPlaceholderToken, tokenizePlaceholders } from './placeholders';
 import { resolveToolLabel } from './toolRegistry';
@@ -461,10 +462,12 @@ export default function AiAssistant({
 
   if (!open) return null;
 
+  const hasPendingQuestion = Boolean(assistant.pendingQuestion);
+
   return (
     <ResolvedThemeContext.Provider value={resolvedTheme}>
       <aside
-        className={`cf-ai-panel ${floating.minimized ? 'cf-ai-minimized' : ''}`}
+        className={`cf-ai-panel ${floating.minimized ? 'cf-ai-minimized' : ''}${floating.minimized && hasPendingQuestion ? ' has-pending-question' : ''}`}
         data-theme={resolvedTheme}
         style={floating.style}
         aria-label={label('AI 助手', 'AI Assistant')}
@@ -498,15 +501,34 @@ export default function AiAssistant({
             <span className="cf-ai-drag-dot" />
           </div>
 
-          <div className="cf-ai-bot-avatar">
+          <div className={`cf-ai-bot-avatar${floating.minimized && hasPendingQuestion ? ' has-alert' : ''}`}>
             <Bot size={18} />
+            {floating.minimized && hasPendingQuestion && (
+              <span
+                className="cf-ai-avatar-badge"
+                aria-hidden="true"
+                title={label('有待回复的提问', 'Pending question')}
+              />
+            )}
           </div>
 
           <div className="cf-ai-heading">
             <h2>
               {title}
             </h2>
-            {floating.minimized && assistant.busy ? (
+            {floating.minimized && hasPendingQuestion ? (
+              <button
+                type="button"
+                className="cf-ai-minimized-question"
+                onClick={() => floating.setMinimized(false)}
+                title={label('点击展开面板并回复 AI 提问', 'Click to expand and answer')}
+              >
+                <span className="cf-ai-question-badge">{label('待回复', 'ACTION NEEDED')}</span>
+                <span className="cf-ai-question-ticker">
+                  {assistant.pendingQuestion!.questions[0]?.question || label('助手正在等待你的回答', 'Waiting for your reply')}
+                </span>
+              </button>
+            ) : floating.minimized && assistant.busy ? (
               <div className="cf-ai-minimized-ticker" title={currentBusyStatus}>
                 <span className="cf-ai-ticker-badge">{english ? 'WORKING' : '执行中'}</span>
                 <span className="cf-ai-ticker-text" key={`${tickerIndex % busyStatusList.length}:${currentBusyStatus}`}>{runningTool ? `${label('正在执行：', 'Executing: ')}${runningToolLabel}` : currentBusyStatus}</span>
@@ -1398,6 +1420,15 @@ export default function AiAssistant({
                   </button>
                 </div>
               </section>
+            )}
+
+            {/* 交互式提问面板 */}
+            {assistant.pendingQuestion && (
+              <AskQuestionsPanel
+                key={assistant.pendingQuestion.id}
+                request={assistant.pendingQuestion}
+                english={english}
+              />
             )}
 
             {inputAlert && (

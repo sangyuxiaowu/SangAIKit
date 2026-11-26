@@ -346,12 +346,17 @@ function Demo() {
     setFeatures(value);
     try { localStorage.setItem(integrationStorageKey, JSON.stringify(value)); } catch { /* Keep this demo setting for the current page load. */ }
   };
-  const updateLimit = (key: 'maxToolRounds' | 'maxImageFailures', value: number) => {
+  const updateLimit = (key: 'maxToolRounds' | 'maxImageFailures' | 'askQuestionTimeoutSeconds', value: number) => {
     void configure({ ...configRef.current, [key]: value }).catch(error => setConfigError(error instanceof Error ? error.message : 'Unable to save settings.'));
   };
   const resetIntegration = () => {
     updateFeatures({ ...DEMO_FEATURES });
-    void configure({ ...configRef.current, maxToolRounds: DEFAULT_SETTINGS.maxToolRounds, maxImageFailures: DEFAULT_SETTINGS.maxImageFailures })
+    void configure({
+      ...configRef.current,
+      maxToolRounds: DEFAULT_SETTINGS.maxToolRounds,
+      maxImageFailures: DEFAULT_SETTINGS.maxImageFailures,
+      askQuestionTimeoutSeconds: DEFAULT_SETTINGS.askQuestionTimeoutSeconds
+    })
       .catch(error => setConfigError(error instanceof Error ? error.message : 'Unable to save settings.'));
   };
 
@@ -713,6 +718,7 @@ function Demo() {
                     onFeaturesChange={updateFeatures}
                     maxToolRounds={config.maxToolRounds ?? DEFAULT_SETTINGS.maxToolRounds}
                     maxImageFailures={config.maxImageFailures ?? DEFAULT_SETTINGS.maxImageFailures}
+                    askQuestionTimeoutSeconds={config.askQuestionTimeoutSeconds ?? DEFAULT_SETTINGS.askQuestionTimeoutSeconds}
                     onLimitChange={updateLimit}
                     validImageModelCount={availableImageModels(config).length}
                     skillCount={config.skills?.length ?? 0}

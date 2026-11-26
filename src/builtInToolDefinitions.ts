@@ -4,6 +4,7 @@ import type { ImagePromptConfig } from './image-generation/types';
 import { imageCapabilities, imageModelToolId } from './image-generation/index';
 import { normalizeAiFeatures, type AiFeatures } from './features';
 import { backgroundRemovalDefinition } from './background-removal/tool';
+import { askQuestionsDefinition } from './askQuestions';
 import { extendImageToolDefinition, type ImageToolExtensions } from './imageToolHost';
 import { normalizeLocalFonts } from './fonts';
 
@@ -53,6 +54,7 @@ export function builtInToolDefinitions(options: {
   imageModels?: ImagePromptConfig[];
   imageStorage?: boolean;
   imageExtensions?: ImageToolExtensions;
+  askQuestionsHandler?: boolean;
 } = {}): BuiltInToolDefinition[] {
   const features = normalizeAiFeatures(options.features);
   const skills = features.skills ? options.skills ?? [] : [];
@@ -70,6 +72,7 @@ export function builtInToolDefinitions(options: {
     }, required: ['name'] } }] : []),
     ...(features.imageGeneration && (options.imageStorage || options.imageExtensions?.generate_image)
       ? imageToolDefinitions(options.imageModels).map(definition => definition.name === 'generate_image'
-        ? extendImageToolDefinition(definition, options.imageExtensions?.generate_image) : definition) : [])
+        ? extendImageToolDefinition(definition, options.imageExtensions?.generate_image) : definition) : []),
+    ...(features.askQuestions && options.askQuestionsHandler !== false ? [askQuestionsDefinition] : [])
   ];
 }

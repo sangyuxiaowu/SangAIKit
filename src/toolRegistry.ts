@@ -73,7 +73,8 @@ export const BUILT_IN_TOOL_LABELS: Readonly<Record<string, [string, string]>> = 
   list_fonts: ['查询字体目录', 'List fonts'],
   skill: ['读取 SKILL 规则', 'Read skill'],
   list_image_models: ['查询生图模型', 'List image models'],
-  generate_image: ['生成视觉图像', 'Generate image']
+  generate_image: ['生成视觉图像', 'Generate image'],
+  ask_questions: ['向用户提问', 'Ask user questions']
 };
 
 export const BUILT_IN_TOOL_GROUPS: Readonly<Record<string, [string, string]>> = {
@@ -81,7 +82,8 @@ export const BUILT_IN_TOOL_GROUPS: Readonly<Record<string, [string, string]>> = 
   list_fonts: ['字体与排版', 'Fonts & Typography'],
   skill: ['知识与技能', 'Skills & Guides'],
   list_image_models: ['图像生成', 'Image Generation'],
-  generate_image: ['图像生成', 'Image Generation']
+  generate_image: ['图像生成', 'Image Generation'],
+  ask_questions: ['用户交互', 'User Interaction']
 };
 
 export const BUILT_IN_TOOL_UI_DESCRIPTIONS: Readonly<Record<string, [string, string]>> = {
@@ -89,7 +91,8 @@ export const BUILT_IN_TOOL_UI_DESCRIPTIONS: Readonly<Record<string, [string, str
   list_fonts: ['查看当前可用的本地字体与在线字体列表', 'Browse available local and online fonts'],
   skill: ['读取已配置的业务规范与 SKILL 指导文档', 'Read configured skill instructions and guidelines'],
   list_image_models: ['查看当前已启用的图像生成模型及能力参数', 'Inspect enabled image generation models and capabilities'],
-  generate_image: ['根据提示词或参考图生成新图片并保存到会话画廊', 'Generate or edit images from prompts or reference images']
+  generate_image: ['根据提示词或参考图生成新图片并保存到会话画廊', 'Generate or edit images from prompts or reference images'],
+  ask_questions: ['向用户发起单题或多题交互式提问，支持预设选项与自定义回复', 'Ask the user one or more interactive questions with options and custom replies']
 };
 
 function resolveLocalizedText(value: ToolLabel | undefined, english: boolean): string | undefined {

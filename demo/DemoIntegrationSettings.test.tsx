@@ -92,6 +92,36 @@ it('accepts zero as an unlimited runtime limit', async () => {
   }
 });
 
+it('updates askQuestionTimeoutSeconds when askQuestions feature is enabled', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const onLimitChange = vi.fn();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<DemoIntegrationSettings
+      features={{ ...DEFAULT_AI_FEATURES, askQuestions: true }}
+      onFeaturesChange={vi.fn()}
+      maxToolRounds={24}
+      maxImageFailures={3}
+      askQuestionTimeoutSeconds={0}
+      onLimitChange={onLimitChange}
+      validImageModelCount={1}
+      skillCount={0}
+      onReset={vi.fn()}
+    />));
+    const timeoutInput = host.querySelector<HTMLInputElement>('input[aria-label="提问无交互超时（秒）"]')!;
+    expect(timeoutInput.disabled).toBe(false);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(timeoutInput, '15');
+      timeoutInput.dispatchEvent(new Event('input', { bubbles: true }));
+      timeoutInput.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onLimitChange).toHaveBeenCalledWith('askQuestionTimeoutSeconds', 15);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('uses the real background removal settings and hides them when disabled', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const originalScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');

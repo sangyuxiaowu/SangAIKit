@@ -21,6 +21,8 @@ export interface AiConfig {
   activeSelection: { endpointId: string; modelId: string }; systemPrompt: string; imageToolPrompt?: string;
   skills?: AiSkillConfig[]; localFonts?: LocalFontSelection[]; quickSnippets?: string[];
   maxToolRounds?: number; maxImageFailures?: number;
+  /** Timeout in seconds for ask_questions when the user has not interacted; 0 or omitted means wait indefinitely */
+  askQuestionTimeoutSeconds?: number;
 }
 export type EncryptionStatus = 'missing' | 'ready' | 'locked';
 export interface EncryptionManager {
@@ -47,7 +49,7 @@ export interface SettingsProps {
   createModel: (modelId: string) => AiModelConfig;
   normalizeConfig: (config: AiConfig) => AiConfig;
   resolveSelection: (config: AiConfig) => { endpoint: AiEndpointConfig; model: AiModelConfig };
-  defaults: { systemPrompt: string; imageToolPrompt: string; quickSnippets: string[]; maxToolRounds: number; maxImageFailures: number };
+  defaults: { systemPrompt: string; imageToolPrompt: string; quickSnippets: string[]; maxToolRounds: number; maxImageFailures: number; askQuestionTimeoutSeconds?: number };
   renderImageModels?: (config: AiConfig, onChange: (config: AiConfig) => void, english: boolean) => ReactNode;
   renderBackgroundRemoval?: (english: boolean) => ReactNode;
   renderFonts?: (fonts: LocalFontSelection[], onChange: (fonts: LocalFontSelection[]) => void, english: boolean, enabled: { localFonts: boolean; onlineFonts: boolean }) => ReactNode;

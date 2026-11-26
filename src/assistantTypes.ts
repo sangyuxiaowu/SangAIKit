@@ -5,6 +5,7 @@ import type { AssistantTheme } from './useResolvedTheme';
 import type { AiFeatures } from './features';
 import type { PlaceholderSnapshot } from './placeholders';
 import type { ToolDescriptor } from './toolRegistry';
+import type { AskQuestionsRequest } from './askQuestions';
 
 export interface TokenUsage {
   inputTokens: number;
@@ -143,6 +144,7 @@ export interface AssistantController {
   configError: string;
   executionError: { message: string } | null;
   confirmation: { message: string; resolve: (accepted: boolean) => void } | null;
+  pendingQuestion?: AskQuestionsRequest | null;
   canRegenerate?: boolean;
   messageQueueEnabled?: boolean;
   queuedMessages?: QueuedMessage[];

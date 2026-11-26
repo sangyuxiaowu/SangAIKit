@@ -3,6 +3,7 @@ import type { AssistantController, AssistantSession, ChatEntry, ImageUpload, Que
 import type { SessionImage } from './sessionTypes';
 import type { ImageStore } from './imageStore';
 import type { AiFeatures } from './features';
+import type { AskQuestionsHandler, AskQuestionsRequest, AskQuestionsResult } from './askQuestions';
 import { isPlaceholdersEnabled, resolvePlaceholders, type PlaceholderConfig } from './placeholders';
 import { imageMimeType } from './imageAttachments';
 import { generateId } from './id';
@@ -48,6 +49,7 @@ export type AssistantRunner = (messages: ChatEntry[], events: {
   shouldYield: () => boolean;
   loadImage: (imageId: string) => Promise<Blob | null>;
   saveImage: (blob: Blob, name: string) => Promise<SessionImage>;
+  askQuestions: AskQuestionsHandler;
 }) => Promise<void>;
 
 const createSession = (options?: StartSessionOptions): AssistantSession => ({
@@ -72,6 +74,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   const [loadError, setLoadError] = useState('');
   const [configError, setConfigError] = useState('');
   const [executionError, setExecutionError] = useState<{ message: string } | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<AskQuestionsRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -147,6 +150,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     setSaving(false);
     savingRef.current = false;
     setExecutionError(null);
+    setPendingQuestion(null);
     setConfigError('');
     lastSaveError.current = null;
     setQueue([]);
@@ -299,6 +303,66 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
           updateResponse(entry => ({ ...entry, images: [...(entry.images || []), image] }));
           return image;
         },
+        askQuestions: (questions, signal, askOptions) => {
+          signal.throwIfAborted();
+          if (!active()) return Promise.reject(new Error('The active storage has changed.'));
+          const questionId = generateId();
+          const rawTimeout = askOptions?.timeoutSeconds ?? 0;
+          const timeoutSeconds = Number.isSafeInteger(rawTimeout) && rawTimeout > 0 ? rawTimeout : 0;
+          return new Promise<AskQuestionsResult>((resolve, reject) => {
+            let settled = false;
+            let timer: ReturnType<typeof setTimeout> | null = null;
+            const clearTimer = () => {
+              if (timer) {
+                clearTimeout(timer);
+                timer = null;
+              }
+            };
+            const finish = (result: AskQuestionsResult) => {
+              if (settled) return;
+              settled = true;
+              clearTimer();
+              signal.removeEventListener('abort', onAbort);
+              setPendingQuestion(prev => (prev?.id === questionId ? null : prev));
+              resolve(result);
+            };
+            const scheduleTimer = () => {
+              clearTimer();
+              if (timeoutSeconds <= 0) return;
+              timer = setTimeout(() => {
+                finish({
+                  cancelled: false,
+                  timedOut: true,
+                  message: `用户当前无法在 ${timeoutSeconds} 秒内完成交互，提问已超时。请基于现有上下文与默认方案继续执行。`,
+                  answers: {}
+                });
+              }, timeoutSeconds * 1000);
+            };
+            const onAbort = () => {
+              if (settled) return;
+              settled = true;
+              clearTimer();
+              setPendingQuestion(prev => (prev?.id === questionId ? null : prev));
+              reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+            };
+            signal.addEventListener('abort', onAbort, { once: true });
+            const touch = () => {
+              if (settled) return;
+              const now = Date.now();
+              scheduleTimer();
+              setPendingQuestion(prev => (prev?.id === questionId ? { ...prev, lastActivityAt: now } : prev));
+            };
+            scheduleTimer();
+            setPendingQuestion({
+              id: questionId,
+              questions,
+              timeoutSeconds,
+              lastActivityAt: Date.now(),
+              touch,
+              resolve: finish
+            });
+          });
+        },
         onText: text => { if (active() && !abort.signal.aborted) updateResponse(entry => {
           const activity = [...(entry.activity || [])];
           const last = activity.at(-1);
@@ -338,7 +402,10 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
         try { await save(current.current); } catch { finalSaved = false; }
       }
       if (request.current === abort) request.current = null;
-      if (active()) setBusy(false);
+      if (active()) {
+        setPendingQuestion(null);
+        setBusy(false);
+      }
     }
     if (completed && finalSaved && !abort.signal.aborted && active() && queue.current.some(item => item.sessionId === id) && current.current.activeSessionId === id) {
       const pending = queue.current.filter(item => item.sessionId === id);
@@ -470,7 +537,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
 
   return {
     entries: session.entries, sessions: snapshot.sessions, activeSessionId: snapshot.activeSessionId,
-    busy, loading, saving, loadError, keyError: false, configError, executionError, confirmation: null,
+    busy, loading, saving, loadError, keyError: false, configError, executionError, confirmation: null, pendingQuestion,
     messageQueueEnabled: options?.messageQueue === true,
     queuedMessages: queuedMessages.filter(item => item.sessionId === snapshot.activeSessionId),
     removeQueuedMessage: id => { if (!regeneration.current) setQueue(queue.current.filter(item => item.id !== id)); },

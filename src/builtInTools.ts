@@ -8,6 +8,7 @@ import { listFonts, normalizeLocalFonts } from './fonts';
 import { normalizeAiFeatures, type AiFeatures } from './features';
 import { normalizeSkills, readSkill, skillsPrompt } from './skills';
 import { createBackgroundRemovalTool } from './background-removal/tool';
+import { parseAskQuestionsArgs, type AskQuestionsHandler } from './askQuestions';
 import { builtInToolDefinitions } from './builtInToolDefinitions';
 import { deliverImageResult, ImageApplicationError, type ImageToolExtension, type ImageToolExtensions } from './imageToolHost';
 
@@ -23,22 +24,32 @@ export interface BuiltInToolOptions {
   saveImage?: (blob: Blob, name: string) => Promise<SessionImage>;
   onImage?: (image: SessionImage) => void;
   imageExtensions?: ImageToolExtensions<ImageToolExtension>;
+  /** Interactive handler for the ask_questions built-in tool (requires features.askQuestions: true) */
+  askQuestions?: AskQuestionsHandler;
 }
 
 export function createBuiltInTools(options: BuiltInToolOptions): { tools: ResponsesTool[]; instructions: string } {
   const config = structuredClone(options.config);
   const features = normalizeAiFeatures(options.features);
   if (config.maxImageFailures !== undefined && (!Number.isSafeInteger(config.maxImageFailures) || config.maxImageFailures < 0)) throw new Error('Image failure limit must be a non-negative safe integer.');
+  if (config.askQuestionTimeoutSeconds !== undefined && (!Number.isSafeInteger(config.askQuestionTimeoutSeconds) || config.askQuestionTimeoutSeconds < 0)) {
+    throw new Error('Ask question timeout must be a non-negative safe integer.');
+  }
+  const askQuestionTimeoutSeconds = config.askQuestionTimeoutSeconds ?? 0;
   const skills = features.skills ? normalizeSkills(config.skills) : [];
   const fonts = features.fontManagement ? normalizeLocalFonts(config.localFonts) : [];
   const imageModels = features.imageGeneration && ((options.loadImage && options.saveImage) || options.imageExtensions?.generate_image) ? availableImageModels(config) : [];
   let failures = 0;
   const applicationFailures = new Set<string>();
-  const tools: ResponsesTool[] = builtInToolDefinitions({ features, config, skills, imageModels, imageStorage: Boolean(options.loadImage && options.saveImage), imageExtensions: options.imageExtensions }).map(definition => ({
+  const tools: ResponsesTool[] = builtInToolDefinitions({ features, config, skills, imageModels, imageStorage: Boolean(options.loadImage && options.saveImage), imageExtensions: options.imageExtensions, askQuestionsHandler: Boolean(options.askQuestions) }).map(definition => ({
     ...definition,
     execute: async (args, signal) => {
       signal.throwIfAborted();
       if (applicationFailures.has(definition.name)) throw new Error('Image application failed in this turn. Do not retry processing without a new user request.');
+      if (definition.name === 'ask_questions') {
+        const questions = parseAskQuestionsArgs(args);
+        return options.askQuestions!(questions, signal, { timeoutSeconds: askQuestionTimeoutSeconds });
+      }
       if (definition.name === 'remove_background') {
         try { return await createBackgroundRemovalTool({ ...options, extension: options.imageExtensions?.remove_background }).execute(args, signal); }
         catch (error) {

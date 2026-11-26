@@ -11,7 +11,8 @@ export const DEFAULT_SETTINGS = {
   imageToolPrompt: '',
   quickSnippets: [] as string[],
   maxToolRounds: 24,
-  maxImageFailures: 3
+  maxImageFailures: 3,
+  askQuestionTimeoutSeconds: 0
 };
 
 export function createModel(modelId = 'gpt-4o-mini'): AiModelConfig {
@@ -101,7 +102,7 @@ export function normalizeConfig(config: AiConfig): AiConfig {
     if (endpoint.models.some(model => !model.modelId.trim() || !Number.isSafeInteger(model.maxTokens) || model.maxTokens < 1 || !Number.isSafeInteger(model.contextWindow) || model.contextWindow < 1)) throw new Error('Invalid model configuration.');
   }
   if (!config.endpoints.some(endpoint => endpoint.id === config.activeSelection.endpointId && endpoint.models.some(model => model.id === config.activeSelection.modelId))) throw new Error('Active model not found.');
-  for (const limit of [config.maxToolRounds, config.maxImageFailures]) {
+  for (const limit of [config.maxToolRounds, config.maxImageFailures, config.askQuestionTimeoutSeconds]) {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new Error('Turn limits must be non-negative safe integers.');
   }
   for (const imageModel of config.imageModels || []) validateImageModel(imageModel, config);

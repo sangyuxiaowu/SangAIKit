@@ -35,6 +35,10 @@ export { MAX_SKILLS, MAX_SKILL_CONTENT, normalizeSkills, skillsPrompt, readSkill
 export { DEFAULT_AI_FEATURES, normalizeAiFeatures } from './features';
 export { createBuiltInTools } from './builtInTools';
 export type { BuiltInToolOptions, ImageToolExtension, ImageToolExtensions, ImageToolResult, ImageToolSchemaExtension } from './builtInTools';
+export { default as AskQuestionsPanel } from './AskQuestionsPanel';
+export type { AskQuestionsPanelProps } from './AskQuestionsPanel';
+export { askQuestionsDefinition, parseAskQuestionsArgs } from './askQuestions';
+export type { AskQuestionAnswer, AskQuestionItem, AskQuestionOption, AskQuestionsHandler, AskQuestionsRequest, AskQuestionsResult } from './askQuestions';
 export { default as SessionToolTree } from './SessionToolTree';
 export type { SessionToolTreeProps } from './SessionToolTree';
 export { BUILT_IN_TOOL_GROUPS, BUILT_IN_TOOL_LABELS, BUILT_IN_TOOL_UI_DESCRIPTIONS, applyToolMetadataOverrides, createToolRegistry, filterSessionTools, listAvailableTools, resolveSessionTools, resolveToolGroup, resolveToolLabel, resolveToolUiDescription } from './toolRegistry';

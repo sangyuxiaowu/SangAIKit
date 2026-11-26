@@ -7,6 +7,7 @@ export interface AiFeatures {
   backgroundRemoval: boolean;
   placeholders: boolean;
   sessionToolPicker: boolean;
+  askQuestions: boolean;
 }
 
 export const DEFAULT_AI_FEATURES: Readonly<AiFeatures> = {
@@ -17,7 +18,8 @@ export const DEFAULT_AI_FEATURES: Readonly<AiFeatures> = {
   onlineFonts: true,
   backgroundRemoval: true,
   placeholders: true,
-  sessionToolPicker: true
+  sessionToolPicker: true,
+  askQuestions: false
 };
 
 export function normalizeAiFeatures(value: unknown): AiFeatures {

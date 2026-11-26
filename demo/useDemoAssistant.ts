@@ -3,7 +3,7 @@ import type { AssistantController, AssistantForkEvent, ToolEvent } from '../src/
 import type { SessionImage } from '../src/sessionTypes';
 
 const storageKey = 'sang-ai-kit-demo-snapshot-v2';
-export const DEMO_FEATURES: Readonly<AiFeatures> = { imageGeneration: true, skills: true, quickSnippets: true, fontManagement: true, onlineFonts: true, backgroundRemoval: true, placeholders: true, sessionToolPicker: true };
+export const DEMO_FEATURES: Readonly<AiFeatures> = { imageGeneration: true, skills: true, quickSnippets: true, fontManagement: true, onlineFonts: true, backgroundRemoval: true, placeholders: true, sessionToolPicker: true, askQuestions: false };
 const images = createIndexedDbImageStore('sang-ai-kit-demo-images-v1');
 export const loadDemoImage = (sessionId: string, imageId: string) => images.loadImage(sessionId, imageId);
 const storage: AssistantStorage = {
@@ -108,6 +108,51 @@ export function useDemoAssistant(
           simulation.simulateSlowStream);
 
       if (!hasCustomSim) {
+        if (features?.askQuestions && (!sessionEnabledTools || sessionEnabledTools.includes('ask_questions')) && (resolvedPrompt.includes('提问') || resolvedPrompt.toLowerCase().includes('ask'))) {
+          const askToolId = crypto.randomUUID();
+          const askArgs = [
+            {
+              header: '主题风格',
+              question: '你希望采用哪种视觉风格？',
+              message: '将根据你的选择调整后续方案。',
+              options: [
+                { label: '极简科技', description: '深色高对比度与精致留白', recommended: true },
+                { label: '暖色杂志', description: '柔和衬线排版与纸张质感' }
+              ]
+            },
+            {
+              header: '目标受众',
+              question: '主要面向哪些用户群体？（可多选或补充说明）',
+              multiSelect: true,
+              options: [
+                { label: '专业设计师', recommended: true },
+                { label: '开发团队' },
+                { label: '普通消费者' }
+              ]
+            },
+            {
+              header: '补充要求',
+              question: '还有其他需要特别注意的细节吗？'
+            }
+          ];
+          const runningAsk: ToolEvent = { id: askToolId, name: 'ask_questions', arguments: JSON.stringify({ questions: askArgs }), status: 'running', startedAt: Date.now() };
+          emitTool(runningAsk);
+          const askStart = performance.now();
+          const result = await events.askQuestions(askArgs, events.signal, { timeoutSeconds: config.askQuestionTimeoutSeconds ?? 0 });
+          emitTool({ ...runningAsk, status: 'success', durationMs: Math.max(1, Math.round(performance.now() - askStart)), result: JSON.stringify(result) });
+          const replyText = result.timedOut
+            ? (result.message || '提问已超时，我将按默认方案继续执行。')
+            : result.cancelled
+              ? '已收到你的取消操作，我将暂不继续深入定制。'
+              : `已收到你的回复：\n\n\`\`\`json\n${JSON.stringify(result.answers, null, 2)}\n\`\`\``;
+          for (let index = 0; index < replyText.length; index += 12) {
+            events.signal.throwIfAborted();
+            await new Promise(resolve => setTimeout(resolve, 25));
+            events.onText(replyText.slice(index, index + 12));
+          }
+          yieldHistory(resolvedPrompt);
+          return;
+        }
         const tool: ToolEvent = { id: crypto.randomUUID(), name: 'demo_context', arguments: '{}', status: 'running', startedAt: Date.now() };
         emitTool(tool);
         await new Promise(resolve => setTimeout(resolve, 350));
@@ -327,7 +372,7 @@ export function useDemoAssistant(
       }));
       let generatedImage: SessionImage | undefined;
       await createResponsesSender({ baseURL: endpoint.endpoint, apiKey: endpoint.apiKey, model: model.modelId,
-        instructions: activeSystemPrompt, builtIn: { config, features, loadImage: events.loadImage, saveImage: events.saveImage, onImage: image => { generatedImage ??= image; } },
+        instructions: activeSystemPrompt, builtIn: { config, features, loadImage: events.loadImage, saveImage: events.saveImage, askQuestions: events.askQuestions, onImage: image => { generatedImage ??= image; } },
         onRequest,
         maxOutputTokens: model.maxTokens, onReasoning: events.onReasoning, onUsage: events.onUsage,
         history: events.history, onHistory: events.onHistory, onLimit: events.onLimit, shouldYield: events.shouldYield,
