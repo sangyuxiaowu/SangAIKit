@@ -187,14 +187,14 @@ export default function TokenUsageBar({ usage, model, busy, english }: Props) {
       {open && createPortal(
         <div
           ref={popoverRef}
-          className="sang-ai-portal fixed z-[100] w-[330px] max-w-[calc(100vw-24px)] overflow-y-auto pointer-events-auto"
+          className="sang-ai-portal fixed z-[100] w-[330px] max-w-[calc(100vw-24px)] overflow-y-auto pointer-events-auto rounded-2xl border shadow-2xl bg-slate-900/98 backdrop-blur-2xl border-slate-700/80"
           data-theme={resolvedTheme}
           style={popoverPosition}
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         >
           <div
-            className="w-full rounded-2xl border p-3.5 shadow-2xl text-[11px] bg-slate-900/98 backdrop-blur-2xl border-slate-700/80 text-slate-300 animate-in fade-in zoom-in-95 duration-150 select-none space-y-3"
+            className="w-full p-3.5 text-[11px] text-slate-300 animate-in fade-in zoom-in-95 duration-150 select-none space-y-3"
             role="tooltip"
           >
           {/* 1. 顶部：活跃模型名称与健康度状态徽标 */}

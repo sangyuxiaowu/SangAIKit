@@ -97,7 +97,7 @@ export default function ModelControls<Config extends ModelControlConfig>({ confi
           className={`h-5 max-w-[130px] px-1.5 rounded-md flex items-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer ${
             modelMenuOpen
               ? 'bg-slate-800 text-blue-400'
-              : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+              : 'text-slate-300 hover:bg-slate-800/80 hover:text-slate-100'
           }`}
           title={label('切换当前模型', 'Switch active model')}
           aria-expanded={modelMenuOpen}
@@ -132,7 +132,7 @@ export default function ModelControls<Config extends ModelControlConfig>({ confi
                         className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left cursor-pointer ${
                           isSelected
                             ? 'bg-blue-600 text-white font-semibold shadow-sm'
-                            : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                            : 'text-slate-300 hover:bg-slate-800 hover:text-slate-100'
                         }`}
                       >
                         <span className="truncate mr-2">{m.label || m.modelId}</span>
@@ -215,7 +215,7 @@ export default function ModelControls<Config extends ModelControlConfig>({ confi
               }}
               className={`h-5 rounded-md border-0 bg-transparent px-1 text-[10px] font-semibold focus:outline-none transition-all ${
                 isThinkingActive
-                  ? 'text-slate-200 cursor-pointer opacity-100 hover:text-white'
+                  ? 'text-slate-200 cursor-pointer opacity-100 hover:text-slate-100'
                   : 'text-slate-500 cursor-not-allowed opacity-50'
               }`}
               title={

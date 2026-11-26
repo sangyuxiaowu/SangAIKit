@@ -862,14 +862,6 @@
   cursor: not-allowed;
 }
 
-.cf-ai-panel button:focus-visible,
-.cf-ai-panel summary:focus-visible,
-.cf-ai-panel input:focus-visible,
-.cf-ai-panel select:focus-visible,
-.cf-ai-panel textarea:focus-visible {
-  outline: 2px solid var(--ai-accent);
-  outline-offset: 1px;
-}
 
 /* 模型选择与参数栏 */
 .cf-ai-model-controls {
@@ -1269,6 +1261,63 @@
 }
 
 /* 生成期间排队输入模式增强 */
+.cf-ai-composer-box:focus-within {
+  border-color: var(--ai-accent);
+}
+
+.cf-ai-composer-textarea {
+  resize: none;
+  min-height: 58px;
+  max-height: min(260px, 38vh);
+  scrollbar-color: var(--ai-scrollbar-thumb) transparent;
+}
+
+.cf-ai-composer-textarea::-webkit-scrollbar {
+  width: 10px;
+}
+
+.cf-ai-composer-textarea::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 8px;
+}
+
+.cf-ai-composer-textarea::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+}
+
+.cf-ai-composer-resizer {
+  position: absolute;
+  top: -5px;
+  left: 0;
+  right: 0;
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  z-index: 5;
+}
+
+.cf-ai-composer-resizer-pill {
+  width: 32px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--ai-border);
+  opacity: 0.45;
+  transition: width 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
+}
+
+.cf-ai-composer-resizer:hover .cf-ai-composer-resizer-pill,
+.cf-ai-composer-resizer.is-resizing .cf-ai-composer-resizer-pill {
+  width: 48px;
+  background: var(--ai-accent);
+  opacity: 1;
+}
+
 .cf-ai-composer-box.is-queuing {
   border-color: var(--ai-accent-border);
 }

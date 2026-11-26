@@ -119,6 +119,9 @@ export default function AiAssistant({
   const [forking, setForking] = useState(false);
   const chatScroll = useChatScroll(assistant.activeSessionId, open && !floating.minimized, !showSessions);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [composerHeight, setComposerHeight] = useState<number | undefined>(undefined);
+  const [resizingComposer, setResizingComposer] = useState(false);
+  const composerResizeRef = useRef<{ startY: number; startHeight: number } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const toolsTriggerRef = useRef<HTMLButtonElement>(null);
   const toolsPopoverRef = useRef<HTMLDivElement>(null);
@@ -1569,14 +1572,50 @@ export default function AiAssistant({
               </section>
             )}
 
-            {/* 底部输入框容器 (上方提供宿主工具栏插槽，下方悬浮极小尺寸控制工具栏) */}
+            {/* 底部输入框容器 (上方提供宿主工具栏插槽，顶部支持拖拽调节高度，下方独立控制工具栏) */}
             <form
-              className="p-3 border-t shrink-0 bg-slate-900/60 border-slate-800/80"
+              className="relative p-3 border-t shrink-0 bg-slate-900/60 border-slate-800/80"
               onSubmit={event => {
                 event.preventDefault();
                 submit();
               }}
             >
+              <div
+                className={`cf-ai-composer-resizer${resizingComposer ? ' is-resizing' : ''}`}
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={label('拖拽调整输入框高度（双击恢复默认）', 'Drag to resize input height (double-click to reset)')}
+                title={label('拖拽调整输入框高度（双击恢复默认）', 'Drag to resize input height (double-click to reset)')}
+                onDoubleClick={() => setComposerHeight(undefined)}
+                onPointerDown={event => {
+                  if (event.button !== 0 || !inputRef.current) return;
+                  event.preventDefault();
+                  const startHeight = inputRef.current.getBoundingClientRect().height || 66;
+                  composerResizeRef.current = { startY: event.clientY, startHeight };
+                  setResizingComposer(true);
+                  event.currentTarget.setPointerCapture?.(event.pointerId);
+                }}
+                onPointerMove={event => {
+                  if (!composerResizeRef.current) return;
+                  const maxH = typeof window !== 'undefined' ? Math.min(260, Math.max(120, Math.round(window.innerHeight * 0.38))) : 260;
+                  const next = Math.round(composerResizeRef.current.startHeight + (composerResizeRef.current.startY - event.clientY));
+                  setComposerHeight(Math.max(58, Math.min(maxH, next)));
+                }}
+                onPointerUp={event => {
+                  if (!composerResizeRef.current) return;
+                  composerResizeRef.current = null;
+                  setResizingComposer(false);
+                  if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+                    event.currentTarget.releasePointerCapture(event.pointerId);
+                  }
+                }}
+                onPointerCancel={() => {
+                  composerResizeRef.current = null;
+                  setResizingComposer(false);
+                }}
+              >
+                <span className="cf-ai-composer-resizer-pill" aria-hidden="true" />
+              </div>
               {composerToolbarContent && (
                 <div
                   className="cf-ai-composer-toolbar"
@@ -1586,7 +1625,7 @@ export default function AiAssistant({
                   {composerToolbarContent}
                 </div>
               )}
-              <div className={`cf-ai-composer-box relative rounded-xl border transition-colors focus-within:border-blue-500 bg-slate-950/70 border-slate-700/80${assistant.busy && !composerDisabled ? ' is-queuing' : ''}`}>
+              <div className={`cf-ai-composer-box relative flex flex-col rounded-xl border transition-colors focus-within:border-blue-500 bg-slate-950/70 border-slate-700/80${assistant.busy && !composerDisabled ? ' is-queuing' : ''}`}>
                 {imageUploads.length > 0 && (
                   <div className="flex gap-2 overflow-x-auto px-2 pt-2">
                     {imageUploads.map((upload, index) => (
@@ -1614,6 +1653,7 @@ export default function AiAssistant({
                   ref={inputRef}
                   value={prompt}
                   rows={3}
+                  style={composerHeight !== undefined ? { height: `${composerHeight}px` } : undefined}
                   aria-label={label('发送消息', 'Message')}
                   placeholder={
                     assistant.busy && !composerDisabled
@@ -1657,11 +1697,11 @@ export default function AiAssistant({
                       submit();
                     }
                   }}
-                  className="block w-full rounded-[11px] border-0 p-2.5 pb-9 text-xs resize-none focus:outline-none leading-normal bg-transparent text-slate-100 placeholder:text-slate-400 custom-scrollbar"
+                  className="cf-ai-composer-textarea block w-full rounded-t-[11px] border-0 p-2.5 pb-1.5 text-xs focus:outline-none leading-normal bg-transparent text-slate-100 placeholder:text-slate-400 custom-scrollbar"
                 />
 
-                {/* 悬浮工具栏 (h-5, 绝对定位在底部，不分割独立区域) */}
-                <div className="absolute inset-x-0 bottom-1.5 h-5 flex items-center justify-between gap-2 px-2 bg-transparent pointer-events-auto">
+                {/* 底部控制工具栏（独立流式占位，避免长文本滚动遮挡） */}
+                <div className="min-h-8 flex items-center justify-between gap-2 px-2 pb-1.5 pt-0.5 bg-transparent pointer-events-auto">
                   <div className="flex items-center gap-1 min-w-0">
                     {active.model.supportsVision && (
                       <>
