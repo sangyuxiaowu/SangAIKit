@@ -852,6 +852,18 @@ export default function DemoCapabilityLab({
             <label className="demo-feature">
               <input
                 type="checkbox"
+                checked={settings.showComposerToolbar}
+                onChange={e => update('showComposerToolbar', e.target.checked)}
+              />
+              <span>
+                <strong>启用输入框上方工具栏插槽 (<code>renderComposerToolbar</code>)</strong>
+                <small>关闭后不渲染输入框上方的快捷提示词和占位符工具栏。</small>
+              </span>
+            </label>
+
+            <label className="demo-feature">
+              <input
+                type="checkbox"
                 checked={settings.enableFork}
                 onChange={e => update('enableFork', e.target.checked)}
               />
