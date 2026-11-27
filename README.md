@@ -63,6 +63,25 @@ bun run dev
 
 本地链接存在多份 React 时，Vite 宿主需设置 `resolve.dedupe: ['react', 'react-dom']`。本地路径要求每台开发机和 CI 有相同目录结构，不能独立克隆宿主后直接安装。链接或复制行为由安装器决定，修改组件后若未更新请重新安装依赖。
 
+Vite 宿主还应排除 `sang-ai-kit` 的依赖预构建，以确保包内两个相对路径 Worker 正确解析：
+
+```ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    dedupe: ['react', 'react-dom']
+  },
+  optimizeDeps: {
+    exclude: ['sang-ai-kit']
+  }
+});
+```
+
+依赖预构建可能把 Worker 相对路径重写到宿主的 `.vite/deps` 上，导致推理或颜色抠图 Worker 加载失败。排除预构建后，Vite 会从包源码解析 `inference.worker.ts` 与 `colorMatting.worker.ts`。修改配置后请删除宿主的 `node_modules/.vite` 缓存并重启开发服务器。
+
 `AiAssistant` 接收 `AssistantController`、浮窗控制、模型视觉能力，以及 Markdown、设置、用量、模型控件等插槽；界面不要求宿主暴露 API Key，发送或鉴权失败由宿主报告。`createResponsesSender` 和连接测试在 Key 为空时不发送 `Authorization`，适用于本地服务或代理；服务是否允许无凭据请求由服务端决定。`AiSettings` 接收配置与校验操作，抠图设置默认由工具包提供，也可通过插槽覆盖；生图、SKILL、字体和密钥面板由宿主注入。`useFloatingPanel` 接收位置存储接口；`useAssistant` 和 `createResponsesSender` 提供通用会话与 Responses 适配。可直接从演示适配器开始：`demo/main.tsx` 管理配置与界面，`demo/useDemoAssistant.ts` 注册工作区、SKILL 和生图工具。
 
 关闭助手面板仅隐藏界面，不停止当前生成；宿主可在 `onOpenChange` 中自行决定停止策略。后台运行需要保持会话控制器挂载，详见[面板关闭与请求生命周期](docs/02-quick-start.md#面板关闭与请求生命周期)。

@@ -35,6 +35,30 @@ export default defineConfig({
 });
 ```
 
+当宿主使用 Vite 时，还应排除 `sang-ai-kit` 的依赖预构建，让包源码中的两个内置 Web Worker 使用原始相对路径解析：
+
+```ts
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    dedupe: ['react', 'react-dom']
+  },
+  optimizeDeps: {
+    exclude: ['sang-ai-kit']
+  }
+});
+```
+
+此配置用于解决使用包源码的宿主中，Worker 被预构建到 `.vite/deps` 后，其相对 URL 被错误重写的问题。SangAIKit 包含以下两个相对路径 Worker：
+
+- `src/background-removal/inference.worker.ts`：ONNX 推理 Worker。
+- `src/background-removal/colorMatting.worker.ts`：颜色抠图 Worker。
+
+排除预构建后，Vite 会保留包中的源码入口和 `new Worker(new URL(..., import.meta.url), { type: 'module' })` 相对路径解析。若宿主只需部分聊天和配置功能，但仍希望禁用依赖预构建以避免 Worker 路径异常，也可使用上面的完整包排除配置；修改后建议删除宿主的 `node_modules/.vite` 缓存并重启 Vite 开发服务器。
+
 > **样式免配置**：`AiAssistant` 与 `AiSettings` 会自动引入已编译并限定在 `:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal)` 作用域下的工具类样式，宿主项目**无需安装或配置 Tailwind CSS**。
 
 ---
