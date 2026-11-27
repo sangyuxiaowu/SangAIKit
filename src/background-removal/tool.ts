@@ -7,7 +7,7 @@ import { deliverImageResult, extendImageToolDefinition, type ImageToolExtension 
 
 export const backgroundRemovalDefinition = {
   name: 'remove_background',
-  description: '移除图片背景，返回结果图片 ID，不修改原图。AI 模型及运行时未就绪时自动下载，推理在本地执行。',
+  description: '移除图片背景，返回结果图片 ID，不修改原图。',
   parameters: { type: 'object', properties: {
     imageId: { type: 'string', description: '待处理的原图 ID，来自附件或工具返回，不可编造。' },
     modelId: { type: 'string', enum: ['color', 'u2netp', 'birefnet', 'modnet'], description: '可选，默认 u2netp 轻量模型。birefnet：Lite 512，适合复杂边缘；modnet：人像专用；color：颜色抠图，无需模型。' },
