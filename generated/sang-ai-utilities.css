@@ -459,10 +459,6 @@
     inset: 2px;
   }
 
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .inset-x-0, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).inset-x-0 {
-    inset-inline: 0;
-  }
-
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .-top-0\.5, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).-top-0\.5 {
     top: calc(var(--spacing) * -.5);
   }
@@ -505,10 +501,6 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .-bottom-\[1px\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).-bottom-\[1px\] {
     bottom: -1px;
-  }
-
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .bottom-1\.5, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).bottom-1\.5 {
-    bottom: calc(var(--spacing) * 1.5);
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .bottom-full, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).bottom-full {
@@ -798,6 +790,10 @@
     min-height: 0;
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .min-h-8, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).min-h-8 {
+    min-height: calc(var(--spacing) * 8);
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .min-h-9, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).min-h-9 {
     min-height: calc(var(--spacing) * 9);
   }
@@ -880,10 +876,6 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .max-w-36, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).max-w-36 {
     max-width: calc(var(--spacing) * 36);
-  }
-
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .max-w-\[80px\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).max-w-\[80px\] {
-    max-width: 80px;
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .max-w-\[96vw\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).max-w-\[96vw\] {
@@ -981,10 +973,6 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .resize, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).resize {
     resize: both;
-  }
-
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .resize-none, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).resize-none {
-    resize: none;
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .resize-y, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).resize-y {
@@ -1195,10 +1183,6 @@
     border-radius: var(--radius-2xl);
   }
 
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .rounded-\[11px\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).rounded-\[11px\] {
-    border-radius: 11px;
-  }
-
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .rounded-full, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).rounded-full {
     border-radius: 2147483647px;
   }
@@ -1213,6 +1197,11 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .rounded-xl, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).rounded-xl {
     border-radius: var(--radius-xl);
+  }
+
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .rounded-t-\[11px\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).rounded-t-\[11px\] {
+    border-top-left-radius: 11px;
+    border-top-right-radius: 11px;
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .rounded-l-full, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).rounded-l-full {
@@ -2689,6 +2678,10 @@
     padding-bottom: var(--spacing);
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pb-1\.5, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pb-1\.5 {
+    padding-bottom: calc(var(--spacing) * 1.5);
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pb-2, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pb-2 {
     padding-bottom: calc(var(--spacing) * 2);
   }
@@ -2699,10 +2692,6 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pb-4, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pb-4 {
     padding-bottom: calc(var(--spacing) * 4);
-  }
-
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pb-9, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pb-9 {
-    padding-bottom: calc(var(--spacing) * 9);
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pl-8, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pl-8 {
@@ -3369,6 +3358,10 @@
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .drop-shadow-\[0_0_6px_rgba\(96\,165\,250\,0\.5\)\],:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).drop-shadow-\[0_0_6px_rgba\(96\,165\,250\,0\.5\)\] {
     --sang-ai-tw-drop-shadow-size: drop-shadow(0 0 6px var(--sang-ai-tw-drop-shadow-color, #60a5fa80));
     --sang-ai-tw-drop-shadow: var(--sang-ai-tw-drop-shadow-size);
+    filter: var(--sang-ai-tw-blur, ) var(--sang-ai-tw-brightness, ) var(--sang-ai-tw-contrast, ) var(--sang-ai-tw-grayscale, ) var(--sang-ai-tw-hue-rotate, ) var(--sang-ai-tw-invert, ) var(--sang-ai-tw-saturate, ) var(--sang-ai-tw-sepia, ) var(--sang-ai-tw-drop-shadow, );
+  }
+
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .filter, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).filter {
     filter: var(--sang-ai-tw-blur, ) var(--sang-ai-tw-brightness, ) var(--sang-ai-tw-contrast, ) var(--sang-ai-tw-grayscale, ) var(--sang-ai-tw-hue-rotate, ) var(--sang-ai-tw-invert, ) var(--sang-ai-tw-saturate, ) var(--sang-ai-tw-sepia, ) var(--sang-ai-tw-drop-shadow, );
   }
 
@@ -4113,6 +4106,10 @@
   }
 
 @media (min-width: 40rem) {
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:col-span-2, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:col-span-2 {
+      grid-column: span 2 / span 2;
+    }
+
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:block, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:block {
       display: block;
     }

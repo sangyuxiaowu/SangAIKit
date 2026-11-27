@@ -453,8 +453,13 @@ export default function AiAssistant({
     }
   };
 
-  const handleSelectQuickPrompt = (text: string) => {
+  const handleSelectQuickPrompt = (snippet: AssistantViewProps['quickSnippets'][number]) => {
     if (controlsDisabled) return;
+    const text = typeof snippet === 'string' ? snippet : snippet.text?.trim() ? snippet.text : snippet.label;
+    if (typeof snippet !== 'string' && snippet.sendImmediately) {
+      submit(text);
+      return;
+    }
     promptRef.current = text;
     selectionRef.current = { start: text.length, end: text.length };
     setPrompt(text);
@@ -889,7 +894,7 @@ export default function AiAssistant({
                             onClick={() => handleSelectQuickPrompt(snip)}
                           >
                             <span className="emoji">{['🎨', '✍️', '📐', '✨'][idx % 4]}</span>
-                            <span className="truncate">{snip}</span>
+                            <span className="truncate">{typeof snip === 'string' ? snip : snip.label}</span>
                           </button>
                         ))}
                       </div>

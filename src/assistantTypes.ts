@@ -6,6 +6,7 @@ import type { AiFeatures } from './features';
 import type { PlaceholderSnapshot } from './placeholders';
 import type { ToolDescriptor } from './toolRegistry';
 import type { AskQuestionsRequest } from './askQuestions';
+import type { QuickSnippet } from './settingsTypes';
 
 export interface TokenUsage {
   inputTokens: number;
@@ -204,7 +205,7 @@ export interface AssistantViewProps {
   contextMeta?: string;
   imageInsertAction?: GalleryInsertAction;
   classifyGalleryImage?: GalleryImageClassifier;
-  quickSnippets: string[];
+  quickSnippets: (string | QuickSnippet)[];
   features?: Partial<AiFeatures>;
   onFork?: (event: AssistantForkEvent) => void;
   active: { endpoint?: unknown; model: { label?: string; supportsVision: boolean } };

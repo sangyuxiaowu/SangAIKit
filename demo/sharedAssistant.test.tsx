@@ -289,6 +289,19 @@ it('encrypts credentials and preserves them when rotating the browser key', asyn
   expect(await store.encryption.status()).toBe('ready');
 });
 
+it('persists legacy and configured quick snippets in the browser store', async () => {
+  const endpoint = createEndpoint('openai');
+  const config: AiConfig = {
+    endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '',
+    quickSnippets: ['Legacy', { label: 'Short', text: 'First line\nSecond line', sendImmediately: true }, { label: 'Default' }]
+  };
+  const databaseName = `quick-snippets-${crypto.randomUUID()}`;
+  const store = createBrowserAiStore({ databaseName, defaultConfig: () => config, normalizeConfig });
+  await store.saveConfig(config);
+  const reopened = createBrowserAiStore({ databaseName, defaultConfig: () => ({ ...config, quickSnippets: [] }), normalizeConfig });
+  expect((await reopened.loadConfig()).quickSnippets).toEqual(config.quickSnippets);
+});
+
 it('follows changes to the system color scheme', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   let change: ((event: { matches: boolean }) => void) | undefined;
@@ -388,6 +401,60 @@ it('allows a host without frontend credentials and displays host send errors', a
     await submit();
     expect(host.querySelector('textarea')?.value).toBe('Preserve this draft');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Host authorization required');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('uses quick snippet labels, message text, and send mode while retaining legacy behavior', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const send = vi.fn<AssistantController['send']>(async () => {});
+  const controller: AssistantController = {
+    entries: [], sessions: [], activeSessionId: null, busy: false, loading: false, saving: false,
+    loadError: '', keyError: false, configError: '', executionError: null, confirmation: null,
+    send, stop: () => {}, newSession: async () => {}, selectSession: async () => {},
+    renameSession: async () => {}, deleteSession: async () => {}, reloadConfig: async () => {},
+    clearExecutionError: () => {}, retry: async () => {}, regenerate: async () => {}
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<AiAssistant assistant={controller}
+      floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+      open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+      active={{ model: { supportsVision: false } }}
+      quickSnippets={['Legacy', { label: 'Default' }, { label: 'Edit', text: 'Expanded prompt' }, { label: 'Send', text: 'Actual message', sendImmediately: true }, { label: 'Blank', text: '  ', sendImmediately: true }]}
+      loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined}
+      renderMarkdown={() => null} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null} />));
+    const buttons = host.querySelectorAll<HTMLButtonElement>('.cf-ai-quick-btn');
+    const textarea = host.querySelector('textarea')!;
+    expect(Array.from(buttons, button => button.textContent)).toEqual([
+      expect.stringContaining('Legacy'), expect.stringContaining('Default'),
+      expect.stringContaining('Edit'), expect.stringContaining('Send'), expect.stringContaining('Blank')
+    ]);
+    await act(async () => buttons[0].click());
+    expect(textarea.value).toBe('Legacy');
+    await act(async () => buttons[1].click());
+    expect(textarea.value).toBe('Default');
+    await act(async () => buttons[2].click());
+    expect(textarea.value).toBe('Expanded prompt');
+    expect(send).not.toHaveBeenCalled();
+    send.mockRejectedValueOnce(new Error('Send failed'));
+    await act(async () => buttons[3].click());
+    expect(send).toHaveBeenCalledWith('Actual message', []);
+    expect(textarea.value).toBe('Actual message');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Send failed');
+    await act(async () => buttons[3].click());
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(textarea.value).toBe('');
+    await act(async () => buttons[4].click());
+    expect(send).toHaveBeenLastCalledWith('Blank', []);
   } finally {
     await act(async () => root.unmount());
     host.remove();

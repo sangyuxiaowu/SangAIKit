@@ -12,7 +12,9 @@ import {
   ImagePlus,
   FileText,
   MessageSquare,
+  Pencil,
   Plus,
+  Send,
   RotateCcw,
   Save,
   Sliders,
@@ -27,7 +29,7 @@ import {
   RefreshCw,
   Info
 } from 'lucide-react';
-import type { AiEndpointConfig, AiModelConfig, AiSkillConfig, EncryptionStatus, SettingsProps } from './settingsTypes';
+import type { AiEndpointConfig, AiModelConfig, AiSkillConfig, EncryptionStatus, QuickSnippet, SettingsProps } from './settingsTypes';
 import type { ReasoningEffort } from './ModelControls';
 import { getSelectedReasoningEffort } from './ModelControls';
 import { ResolvedThemeContext, useResolvedTheme } from './useResolvedTheme';
@@ -38,6 +40,87 @@ import '../generated/sang-ai-utilities.css';
 import './assistant.css';
 
 const ALL_REASONING_EFFORTS: ReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+type QuickSnippetEntry = string | QuickSnippet;
+
+const normalizeQuickSnippetItem = (entry: QuickSnippetEntry): { label: string; text: string; sendImmediately: boolean } => {
+  if (typeof entry === 'string') {
+    return { label: entry, text: '', sendImmediately: false };
+  }
+  const displayLabel = entry.label ?? '';
+  const customText = typeof entry.text === 'string' && entry.text.trim().length > 0 && entry.text !== displayLabel
+    ? entry.text
+    : '';
+  return {
+    label: displayLabel,
+    text: customText,
+    sendImmediately: Boolean(entry.sendImmediately)
+  };
+};
+
+const getEffectiveQuickSnippetText = (entry: QuickSnippetEntry): string => {
+  if (typeof entry === 'string') return entry;
+  return typeof entry.text === 'string' && entry.text.trim().length > 0 ? entry.text : entry.label;
+};
+
+const buildQuickSnippetRecord = (displayLabel: string, sendText: string, sendImmediately: boolean): QuickSnippet => {
+  const trimmedLabel = displayLabel.trim();
+  const hasCustomText = sendText.trim().length > 0 && sendText !== trimmedLabel;
+  return {
+    label: trimmedLabel,
+    ...(hasCustomText ? { text: sendText } : {}),
+    ...(sendImmediately ? { sendImmediately: true } : {})
+  };
+};
+
+// 现代平滑开关滑块组件
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+  label?: string;
+  id?: string;
+  activeColor?: string;
+}> = ({ checked, disabled, onChange, label, id, activeColor = 'bg-blue-600 shadow-blue-600/40' }) => {
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        disabled={disabled}
+        onClick={e => {
+          e.stopPropagation();
+          if (!disabled) onChange(!checked);
+        }}
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 ${
+          checked ? `${activeColor} shadow-sm` : 'bg-slate-700 hover:bg-slate-650'
+        } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+      >
+        <span
+          className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out ${
+            checked ? 'translate-x-4' : 'translate-x-1'
+          }`}
+        />
+      </button>
+      {label && (
+        <span
+          onClick={e => {
+            e.stopPropagation();
+            if (!disabled) onChange(!checked);
+          }}
+          className={`text-xs font-semibold select-none cursor-pointer ${
+            disabled ? 'text-slate-500 cursor-not-allowed' : checked ? 'text-blue-300' : 'text-slate-400'
+          }`}
+        >
+          {label}
+        </span>
+      )}
+    </div>
+  );
+};
 
 export default function AiSettings({ config, features: featureSettings, onSave, onBack, english, theme = 'dark', store, onKeyChanged, initialSecurity,
   createEndpoint, createModel, normalizeConfig, resolveSelection, defaults,
@@ -69,7 +152,13 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
   const [error, setError] = useState('');
   const [testStatus, setTestStatus] = useState<string | null>(null);
   const [isTesting, setIsTesting] = useState(false);
-  const [newSnippet, setNewSnippet] = useState('');
+  const [newSnippetLabel, setNewSnippetLabel] = useState('');
+  const [newSnippetText, setNewSnippetText] = useState('');
+  const [newSnippetSendImmediately, setNewSnippetSendImmediately] = useState(false);
+  const [editingSnippetIndex, setEditingSnippetIndex] = useState<number | null>(null);
+  const [editSnippetLabel, setEditSnippetLabel] = useState('');
+  const [editSnippetText, setEditSnippetText] = useState('');
+  const [editSnippetSendImmediately, setEditSnippetSendImmediately] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   const label = (zh: string, en: string) => (english ? en : zh);
@@ -202,7 +291,8 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     }
   };
 
-  const snippets = draft.quickSnippets || DEFAULT_QUICK_SNIPPETS;
+  const rawSnippets = draft.quickSnippets ?? DEFAULT_QUICK_SNIPPETS;
+  const snippets = useMemo(() => rawSnippets.map(normalizeQuickSnippetItem), [rawSnippets]);
 
   const tabList = useMemo(() => [
     {
@@ -273,28 +363,90 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
   };
 
   const handleAddSnippet = () => {
-    if (!newSnippet.trim()) return;
+    if (!newSnippetLabel.trim()) return;
+    const added = buildQuickSnippetRecord(newSnippetLabel, newSnippetText, newSnippetSendImmediately);
     setDraft(prev => ({
       ...prev,
-      quickSnippets: [...(prev.quickSnippets || DEFAULT_QUICK_SNIPPETS), newSnippet.trim()]
+      quickSnippets: [...(prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS), added]
     }));
-    setNewSnippet('');
+    setNewSnippetLabel('');
+    setNewSnippetText('');
+    setNewSnippetSendImmediately(false);
+  };
+
+  const handleStartEditSnippet = (index: number) => {
+    if (editingSnippetIndex !== null && editingSnippetIndex !== index) {
+      setError(label('请先保存或取消当前正在编辑的快捷短语', 'Save or cancel the quick snippet currently being edited first'));
+      return;
+    }
+    const target = snippets[index];
+    if (!target) return;
+    setError('');
+    setEditingSnippetIndex(index);
+    setEditSnippetLabel(target.label);
+    setEditSnippetText(target.text);
+    setEditSnippetSendImmediately(target.sendImmediately);
+  };
+
+  const handleCancelEditSnippet = () => {
+    setEditingSnippetIndex(null);
+    setEditSnippetLabel('');
+    setEditSnippetText('');
+    setEditSnippetSendImmediately(false);
+    setError('');
+  };
+
+  const handleSaveEditSnippet = () => {
+    if (editingSnippetIndex === null) return;
+    if (!editSnippetLabel.trim()) {
+      setError(label('正在编辑的快捷短语显示文本不能为空', 'The display text of the snippet being edited cannot be empty'));
+      return;
+    }
+    const updated = buildQuickSnippetRecord(editSnippetLabel, editSnippetText, editSnippetSendImmediately);
+    setDraft(prev => ({
+      ...prev,
+      quickSnippets: (prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS).map((item, i) => (i === editingSnippetIndex ? updated : item))
+    }));
+    handleCancelEditSnippet();
   };
 
   const handleDeleteSnippet = (index: number) => {
     setDraft(prev => ({
       ...prev,
-      quickSnippets: (prev.quickSnippets || DEFAULT_QUICK_SNIPPETS).filter((_, i) => i !== index)
+      quickSnippets: (prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS).filter((_, i) => i !== index)
     }));
+    if (editingSnippetIndex === index) {
+      handleCancelEditSnippet();
+    } else if (editingSnippetIndex !== null && editingSnippetIndex > index) {
+      setEditingSnippetIndex(editingSnippetIndex - 1);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || keyBusy || backupPending || keyStatus !== 'ready') return;
+    if (editingSnippetIndex !== null && !editSnippetLabel.trim()) {
+      setTab('snippets');
+      setError(label('正在编辑的快捷短语显示文本不能为空', 'The display text of the snippet being edited cannot be empty'));
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      const normalized = normalizeConfig(draft);
+      let draftToSave = draft;
+      if (editingSnippetIndex !== null) {
+        const current = draft.quickSnippets ?? DEFAULT_QUICK_SNIPPETS;
+        if (editingSnippetIndex >= 0 && editingSnippetIndex < current.length) {
+          const updated = buildQuickSnippetRecord(editSnippetLabel, editSnippetText, editSnippetSendImmediately);
+          draftToSave = {
+            ...draft,
+            quickSnippets: current.map((item, i) => (i === editingSnippetIndex ? updated : item))
+          };
+          setDraft(draftToSave);
+          handleCancelEditSnippet();
+        }
+      }
+      const normalized = normalizeConfig(draftToSave);
       await onSave(normalized);
       onBack();
     } catch (reason) {
@@ -317,54 +469,6 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     }
   };
 
-// 现代平滑开关滑块组件
-const ToggleSwitch: React.FC<{
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-  label?: string;
-  id?: string;
-  activeColor?: string;
-}> = ({ checked, disabled, onChange, label, id, activeColor = 'bg-blue-600 shadow-blue-600/40' }) => {
-  return (
-    <div className="flex items-center gap-2">
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        disabled={disabled}
-        onClick={e => {
-          e.stopPropagation();
-          if (!disabled) onChange(!checked);
-        }}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/50 ${
-          checked ? `${activeColor} shadow-sm` : 'bg-slate-700 hover:bg-slate-650'
-        } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-      >
-        <span
-          className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out ${
-            checked ? 'translate-x-4' : 'translate-x-1'
-          }`}
-        />
-      </button>
-      {label && (
-        <span
-          onClick={e => {
-            e.stopPropagation();
-            if (!disabled) onChange(!checked);
-          }}
-          className={`text-xs font-semibold select-none cursor-pointer ${
-            disabled ? 'text-slate-500 cursor-not-allowed' : checked ? 'text-blue-300' : 'text-slate-400'
-          }`}
-        >
-          {label}
-        </span>
-      )}
-    </div>
-  );
-};
 
   const inputClass =
     'w-full bg-slate-950/80 border border-slate-800 focus:border-blue-500/80 focus:ring-1 focus:ring-blue-500/30 rounded-xl px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 outline-none transition-all';
@@ -1279,8 +1383,8 @@ const ToggleSwitch: React.FC<{
                     </div>
                     <p className="text-xs text-slate-400">
                       {label(
-                        '在会话初始界面展示快捷短语，方便快速发起常用请求。',
-                        'Configure quick prompt chips shown on assistant launch for fast workflow triggering.'
+                        '在会话初始界面展示快捷短语，可分别配置显示文本、实际发送文本以及点击后是否直接发送。',
+                        'Configure quick prompt chips shown on assistant launch, including display label, actual sent text, and whether clicking sends immediately.'
                       )}
                     </p>
                   </div>
@@ -1288,6 +1392,7 @@ const ToggleSwitch: React.FC<{
                   <button
                     type="button"
                     onClick={() => {
+                      handleCancelEditSnippet();
                       setDraft(prev => ({ ...prev, quickSnippets: [...DEFAULT_QUICK_SNIPPETS] }));
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-750 text-xs font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
@@ -1297,34 +1402,79 @@ const ToggleSwitch: React.FC<{
                   </button>
                 </div>
 
-                {/* 添加新短语输入框 */}
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      value={newSnippet}
-                      placeholder={label(
-                        '输入新的快捷短语，例如：总结主要内容...',
-                        'Enter a quick prompt, e.g. summarize the main points...'
-                      )}
-                      onChange={e => setNewSnippet(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleAddSnippet();
-                        }
-                      }}
-                      className="w-full bg-slate-950/90 border border-slate-800 focus:border-blue-500 rounded-xl px-4 py-2.5 text-xs text-slate-100 placeholder:text-slate-600 outline-none transition-all shadow-inner"
-                    />
+                {/* 添加新短语表单 */}
+                <div className="p-4 rounded-2xl border border-slate-800 bg-slate-900/60 space-y-3">
+                  <div className="grid grid-cols-1 gap-3">
+                    <div>
+                      <label htmlFor="new-snippet-label" className={labelClass}>
+                        {label('显示文本', 'Display Text')}
+                      </label>
+                      <input
+                        id="new-snippet-label"
+                        value={newSnippetLabel}
+                        placeholder={label(
+                          '输入按钮上显示的短语，例如：总结核心观点',
+                          'Enter chip display label, e.g. Summarize key points'
+                        )}
+                        onChange={e => setNewSnippetLabel(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddSnippet();
+                          }
+                        }}
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label htmlFor="new-snippet-text" className="text-[11px] font-medium text-slate-400">
+                          {label('实际发送文本（可选）', 'Actual Send Text (Optional)')}
+                        </label>
+                        <span className="text-[10px] text-slate-500">
+                          {label('留空则默认与显示文本一致', 'Defaults to display text when blank')}
+                        </span>
+                      </div>
+                      <textarea
+                        id="new-snippet-text"
+                        rows={2}
+                        value={newSnippetText}
+                        placeholder={label(
+                          '留空则默认发送显示文本；也可填写更完整的提示词内容...',
+                          'Leave blank to send the display text; or enter a full prompt...'
+                        )}
+                        onChange={e => setNewSnippetText(e.target.value)}
+                        className={`${inputClass} resize-y custom-scrollbar`}
+                      />
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleAddSnippet}
-                    disabled={!newSnippet.trim()}
-                    className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-md shadow-blue-900/30 cursor-pointer shrink-0"
-                  >
-                    <Plus size={15} />
-                    <span>{label('添加短语', 'Add Snippet')}</span>
-                  </button>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <ToggleSwitch
+                        id="new-snippet-send-immediately"
+                        checked={newSnippetSendImmediately}
+                        onChange={setNewSnippetSendImmediately}
+                        label={label('点击后直接发送', 'Send immediately')}
+                      />
+                      <span className="text-[11px] text-slate-500">
+                        {newSnippetSendImmediately
+                          ? label('点击快捷短语后立即发送给 AI', 'Sends to AI immediately on click')
+                          : label('默认填入输入框，等待确认后发送', 'Fills input box for review (default)')}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAddSnippet}
+                      disabled={!newSnippetLabel.trim()}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all shadow-md shadow-blue-900/30 cursor-pointer shrink-0"
+                    >
+                      <Plus size={15} />
+                      <span>{label('添加短语', 'Add Snippet')}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* 推荐设计意图快捷点击 */}
@@ -1333,18 +1483,24 @@ const ToggleSwitch: React.FC<{
                     {label('推荐快捷短语', 'Recommended prompts')}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {recommendedSnippets.map(rec => {
-                      const alreadyAdded = snippets.includes(rec);
+                    {recommendedSnippets.map((rec, recIndex) => {
+                      const recItem = normalizeQuickSnippetItem(rec);
+                      const alreadyAdded = snippets.some(existing => existing.label.trim() === recItem.label.trim());
                       return (
                         <button
-                          key={rec}
+                          key={`${recItem.label}-${recIndex}`}
                           type="button"
                           disabled={alreadyAdded}
                           onClick={() => {
                             if (!alreadyAdded) {
+                              const nextEntry = buildQuickSnippetRecord(
+                                recItem.label,
+                                recItem.text,
+                                recItem.sendImmediately
+                              );
                               setDraft(prev => ({
                                 ...prev,
-                                quickSnippets: [...(prev.quickSnippets || DEFAULT_QUICK_SNIPPETS), rec]
+                                quickSnippets: [...(prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS), nextEntry]
                               }));
                             }
                           }}
@@ -1355,7 +1511,7 @@ const ToggleSwitch: React.FC<{
                           }`}
                         >
                           <span>{alreadyAdded ? '✓ ' : '+ '}</span>
-                          <span>{rec}</span>
+                          <span>{recItem.label}</span>
                         </button>
                       );
                     })}
@@ -1371,55 +1527,212 @@ const ToggleSwitch: React.FC<{
                     </span>
                   </div>
 
-                  <div className="space-y-2">
-                    {snippets.map((snip, index) => (
-                      <div
-                        key={index}
-                        className="p-3 bg-slate-900/70 border border-slate-800 hover:border-slate-700 rounded-xl flex items-center justify-between text-xs group transition-all shadow-sm"
-                      >
-                        <div className="flex items-center gap-3 min-w-0 pr-3">
-                          <span className="w-6 h-6 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                            {String(index + 1).padStart(2, '0')}
-                          </span>
-                          <span className="text-slate-200 font-medium select-text break-words">
-                            {snip}
-                          </span>
-                        </div>
+                  {snippets.length === 0 ? (
+                    <div className="p-6 rounded-xl border border-dashed border-slate-800 bg-slate-900/40 text-center text-xs text-slate-500">
+                      {label('暂无快捷短语，可在上方添加或恢复默认预设。', 'No quick snippets configured yet. Add one above or reset defaults.')}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {snippets.map((snip, index) => {
+                        const isEditing = editingSnippetIndex === index;
+                        const effectiveText = getEffectiveQuickSnippetText(rawSnippets[index]);
+                        const hasCustomText = snip.text.trim().length > 0 && snip.text !== snip.label;
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {/* 复制短语 */}
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await navigator.clipboard.writeText(snip);
-                                setCopiedIndex(index);
-                                setTimeout(() => setCopiedIndex(null), 1500);
-                              } catch {}
-                            }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                            title={label('复制短语', 'Copy snippet')}
-                          >
-                            {copiedIndex === index ? (
-                              <Check size={14} className="text-emerald-400" />
-                            ) : (
-                              <Copy size={14} />
-                            )}
-                          </button>
+                        if (isEditing) {
+                          return (
+                            <div
+                              key={index}
+                              className="p-4 bg-slate-900/90 border border-blue-500/50 rounded-xl space-y-3 text-xs shadow-sm"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="w-6 h-6 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                                    {String(index + 1).padStart(2, '0')}
+                                  </span>
+                                  <span className="font-semibold text-blue-300">
+                                    {label('编辑快捷短语', 'Edit Quick Snippet')}
+                                  </span>
+                                </div>
+                              </div>
 
-                          {/* 删除短语 */}
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSnippet(index)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            title={label('删除短语', 'Delete snippet')}
+                              <div className="space-y-2.5">
+                                <div>
+                                  <label htmlFor={`edit-snippet-label-${index}`} className={labelClass}>
+                                    {label('显示文本', 'Display Text')}
+                                  </label>
+                                  <input
+                                    id={`edit-snippet-label-${index}`}
+                                    value={editSnippetLabel}
+                                    placeholder={label('输入显示文本', 'Enter display text')}
+                                    onChange={e => setEditSnippetLabel(e.target.value)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleSaveEditSnippet();
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        handleCancelEditSnippet();
+                                      }
+                                    }}
+                                    className={inputClass}
+                                  />
+                                </div>
+
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label htmlFor={`edit-snippet-text-${index}`} className="text-[11px] font-medium text-slate-400">
+                                      {label('实际发送文本（可选）', 'Actual Send Text (Optional)')}
+                                    </label>
+                                    <span className="text-[10px] text-slate-500">
+                                      {label('留空则默认与显示文本一致', 'Defaults to display text when blank')}
+                                    </span>
+                                  </div>
+                                  <textarea
+                                    id={`edit-snippet-text-${index}`}
+                                    rows={3}
+                                    value={editSnippetText}
+                                    placeholder={label(
+                                      '留空则默认发送显示文本...',
+                                      'Leave blank to send the display text...'
+                                    )}
+                                    onChange={e => setEditSnippetText(e.target.value)}
+                                    className={`${inputClass} resize-y custom-scrollbar`}
+                                  />
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                                  <ToggleSwitch
+                                    id={`edit-snippet-send-${index}`}
+                                    checked={editSnippetSendImmediately}
+                                    onChange={setEditSnippetSendImmediately}
+                                    label={label('点击后直接发送', 'Send immediately')}
+                                  />
+
+                                  <div className="flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={handleCancelEditSnippet}
+                                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 transition-colors cursor-pointer"
+                                    >
+                                      {label('取消', 'Cancel')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={handleSaveEditSnippet}
+                                      disabled={!editSnippetLabel.trim()}
+                                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 flex items-center gap-1 transition-colors cursor-pointer"
+                                    >
+                                      <Check size={13} />
+                                      <span>{label('保存修改', 'Save Changes')}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={index}
+                            className="p-3 bg-slate-900/70 border border-slate-800 hover:border-slate-700 rounded-xl flex items-start justify-between gap-3 text-xs group transition-all shadow-sm"
                           >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <span className="w-6 h-6 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                                {String(index + 1).padStart(2, '0')}
+                              </span>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-slate-100 font-semibold select-text break-words">
+                                    {snip.label}
+                                  </span>
+                                  {snip.sendImmediately ? (
+                                    <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                      <Send size={10} />
+                                      <span>{label('直接发送', 'Auto-send')}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 text-slate-400 border border-slate-700/80 font-medium">
+                                      {label('填入输入框', 'Fill input')}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {hasCustomText ? (
+                                  <div className="text-[11px] text-slate-400 break-words whitespace-pre-wrap select-text">
+                                    <span className="text-slate-500">{label('实际发送：', 'Sends: ')}</span>
+                                    <span>{snip.text}</span>
+                                  </div>
+                                ) : (
+                                  <div className="text-[11px] text-slate-500">
+                                    {label('实际发送内容与显示文本一致', 'Sends the same text as display label')}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {/* 编辑短语 */}
+                              <button
+                                type="button"
+                                disabled={editingSnippetIndex !== null}
+                                onClick={() => handleStartEditSnippet(index)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                title={
+                                  editingSnippetIndex !== null
+                                    ? label('请先保存或取消当前编辑', 'Save or cancel the current edit first')
+                                    : label('编辑短语', 'Edit snippet')
+                                }
+                              >
+                                <Pencil size={14} />
+                              </button>
+
+                              {/* 复制实际发送文本 */}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    if (!navigator.clipboard?.writeText) {
+                                      throw new Error(label('当前环境不支持剪贴板写入', 'Clipboard API unavailable'));
+                                    }
+                                    await navigator.clipboard.writeText(effectiveText);
+                                    setError('');
+                                    setCopiedIndex(index);
+                                    setTimeout(() => setCopiedIndex(null), 1500);
+                                  } catch (reason) {
+                                    setError(
+                                      label(
+                                        `复制快捷短语失败：${reason instanceof Error ? reason.message : '无法访问剪贴板'}`,
+                                        `Failed to copy quick snippet: ${reason instanceof Error ? reason.message : 'Clipboard unavailable'}`
+                                      )
+                                    );
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                                title={label('复制实际发送文本', 'Copy sent text')}
+                              >
+                                {copiedIndex === index ? (
+                                  <Check size={14} className="text-emerald-400" />
+                                ) : (
+                                  <Copy size={14} />
+                                )}
+                              </button>
+
+                              {/* 删除短语 */}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSnippet(index)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                title={label('删除短语', 'Delete snippet')}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

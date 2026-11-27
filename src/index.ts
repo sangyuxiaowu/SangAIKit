@@ -21,7 +21,7 @@ export type { AssistantActivityEvent, AssistantController, AssistantForkEvent, A
 export type { SessionImage } from './sessionTypes';
 export type { GalleryImageClassifier, GalleryInsertAction, InsertGalleryImageInput } from './SessionList';
 export type { FloatingStore } from './useFloatingPanel';
-export type { AiConfig, AiEndpointConfig, AiModelConfig, AiSkillConfig, EncryptionManager, EncryptionStatus, SettingsProps } from './settingsTypes';
+export type { AiConfig, AiEndpointConfig, AiModelConfig, AiSkillConfig, EncryptionManager, EncryptionStatus, QuickSnippet, SettingsProps } from './settingsTypes';
 export { ALL_REASONING_EFFORTS, DEFAULT_SETTINGS, createEndpoint, createModel, normalizeConfig, resolveSelection, selectModel, updateActiveModel } from './modelConfig';
 export type { ReasoningEffort } from './modelConfig';
 export { useAssistant } from './useAssistant';
