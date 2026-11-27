@@ -8,6 +8,21 @@ import type { ToolDescriptor } from './toolRegistry';
 import type { AskQuestionsRequest } from './askQuestions';
 import type { QuickSnippet } from './settingsTypes';
 
+export interface ConfirmationOptions {
+  title?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+}
+
+export interface ConfirmationRequest extends ConfirmationOptions {
+  id: string;
+  message: string;
+  resolve: (accepted: boolean) => void;
+}
+
+export type ConfirmationHandler = (message: string, options?: ConfirmationOptions) => Promise<boolean>;
+
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
@@ -144,7 +159,8 @@ export interface AssistantController {
   keyError: boolean;
   configError: string;
   executionError: { message: string } | null;
-  confirmation: { message: string; resolve: (accepted: boolean) => void } | null;
+  confirmation: ConfirmationRequest | null;
+  confirm?: ConfirmationHandler;
   pendingQuestion?: AskQuestionsRequest | null;
   canRegenerate?: boolean;
   messageQueueEnabled?: boolean;

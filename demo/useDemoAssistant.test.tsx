@@ -28,6 +28,35 @@ function regenerationFixture(options?: UseAssistantOptions) {
   return { root, storage, runner, snapshot, get assistant() { return assistant; }, render: (currentStorage = storage) => root.render(<Harness currentStorage={currentStorage} />) };
 }
 
+it('offers an internal confirmation before regeneration', async () => {
+  const beforeRegenerate = vi.fn<NonNullable<UseAssistantOptions['beforeRegenerate']>>(async context => {
+    return context.confirm('重新生成可能再次执行文档操作，是否继续？', {
+      title: '确认重新生成',
+      confirmLabel: '继续',
+      cancelLabel: '取消'
+    });
+  });
+  const fixture = regenerationFixture({ beforeRegenerate });
+
+  try {
+    await act(async () => fixture.render());
+    let task!: Promise<void>;
+    await act(async () => {
+      task = fixture.assistant.regenerate();
+    });
+
+    expect(fixture.assistant.confirmation).toMatchObject({
+      title: '确认重新生成',
+      message: '重新生成可能再次执行文档操作，是否继续？'
+    });
+    await act(async () => {
+      fixture.assistant.confirmation!.resolve(false);
+      await task;
+    });
+    expect(fixture.assistant.confirmation).toBeNull();
+  } finally { await act(async () => fixture.root.unmount()); }
+});
+
 it('allows retry with tools by default and validates every approved regeneration', async () => {
   const beforeRegenerate = vi.fn<NonNullable<UseAssistantOptions['beforeRegenerate']>>(async () => true);
   const fixture = regenerationFixture({ beforeRegenerate });

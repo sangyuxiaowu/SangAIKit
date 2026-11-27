@@ -17,7 +17,7 @@ export { fontListItems, GOOGLE_FONTS, listFonts, normalizeLocalFonts, readInstal
 export { default as TokenUsageBar } from './TokenUsageBar';
 export type { UsageSummary } from './TokenUsageBar';
 export type { SkillPreset, SkillSettingsProps } from './SkillSettings';
-export type { AssistantActivityEvent, AssistantController, AssistantForkEvent, AssistantSession, AssistantViewProps, ChatEntry, ComposerController, ImageUpload, QueuedMessage, RequestUsage, StartSessionOptions, TokenUsage, ToolEvent } from './assistantTypes';
+export type { AssistantActivityEvent, AssistantController, AssistantForkEvent, AssistantSession, AssistantViewProps, ChatEntry, ComposerController, ConfirmationHandler, ConfirmationOptions, ConfirmationRequest, ImageUpload, QueuedMessage, RequestUsage, StartSessionOptions, TokenUsage, ToolEvent } from './assistantTypes';
 export type { SessionImage } from './sessionTypes';
 export type { GalleryImageClassifier, GalleryInsertAction, InsertGalleryImageInput } from './SessionList';
 export type { FloatingStore } from './useFloatingPanel';

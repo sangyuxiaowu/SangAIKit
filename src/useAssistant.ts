@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AssistantController, AssistantSession, ChatEntry, ImageUpload, QueuedMessage, RequestUsage, StartSessionOptions, ToolEvent } from './assistantTypes';
+import type { AssistantController, AssistantSession, ChatEntry, ConfirmationHandler, ConfirmationOptions, ConfirmationRequest, ImageUpload, QueuedMessage, RequestUsage, StartSessionOptions, ToolEvent } from './assistantTypes';
 import type { SessionImage } from './sessionTypes';
 import type { ImageStore } from './imageStore';
 import type { AiFeatures } from './features';
@@ -34,6 +34,7 @@ export interface RegenerateContext {
   session: AssistantSession;
   userEntry: ChatEntry;
   assistantEntry: ChatEntry;
+  confirm: ConfirmationHandler;
 }
 
 export type AssistantRunner = (messages: ChatEntry[], events: {
@@ -75,6 +76,8 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
   const [configError, setConfigError] = useState('');
   const [executionError, setExecutionError] = useState<{ message: string } | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<AskQuestionsRequest | null>(null);
+  const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null);
+  const pendingConfirmation = useRef<((accepted: boolean) => void) | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -151,6 +154,8 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     savingRef.current = false;
     setExecutionError(null);
     setPendingQuestion(null);
+    pendingConfirmation.current?.(false);
+    setConfirmation(null);
     setConfigError('');
     lastSaveError.current = null;
     setQueue([]);
@@ -159,12 +164,36 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     void reload();
     return () => {
       mounted.current = false;
+      pendingConfirmation.current?.(false);
       generation.current++;
       request.current?.abort('assistant_disposed');
       request.current = null;
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; void save(current.current).catch(() => {}); }
     };
   }, [storage]);
+
+  const confirm: ConfirmationHandler = (message, options?: ConfirmationOptions) => {
+    if (!mounted.current) return Promise.resolve(false);
+    pendingConfirmation.current?.(false);
+    return new Promise<boolean>(resolve => {
+      let settled = false;
+      const finish = (accepted: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (pendingConfirmation.current === finish) pendingConfirmation.current = null;
+        setConfirmation(previous => previous?.id === id ? null : previous);
+        resolve(accepted);
+      };
+      pendingConfirmation.current = finish;
+      const id = generateId();
+      setConfirmation({
+        id,
+        message,
+        ...options,
+        resolve: finish
+      });
+    });
+  };
 
   const run = async (
     prompt: string,
@@ -456,7 +485,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       if (lock.cancelled || !mounted.current || generation.current !== targetGeneration || current.current !== snapshotBeforeLoad || request.current || savingRef.current) return;
       const assistantEntry = active.entries.at(-1)!;
       const beforeRegenerate = optionsRef.current?.beforeRegenerate;
-      const allowed = beforeRegenerate ? await beforeRegenerate(structuredClone({ session: active, userEntry: user, assistantEntry })) : true;
+      const allowed = beforeRegenerate ? await beforeRegenerate({ ...structuredClone({ session: active, userEntry: user, assistantEntry }), confirm }) : true;
       if (lock.cancelled) {
         if (mounted.current && beforeRegenerate) setExecutionError({ message: 'Regeneration was stopped during host validation. Host side effects may not have been rolled back.' });
         return;
@@ -537,7 +566,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
 
   return {
     entries: session.entries, sessions: snapshot.sessions, activeSessionId: snapshot.activeSessionId,
-    busy, loading, saving, loadError, keyError: false, configError, executionError, confirmation: null, pendingQuestion,
+    busy, loading, saving, loadError, keyError: false, configError, executionError, confirmation, pendingQuestion,
     messageQueueEnabled: options?.messageQueue === true,
     queuedMessages: queuedMessages.filter(item => item.sessionId === snapshot.activeSessionId),
     removeQueuedMessage: id => { if (!regeneration.current) setQueue(queue.current.filter(item => item.id !== id)); },
@@ -559,6 +588,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
         setConfigError(error => error === previous ? '' : error);
       }
     },
+    confirm,
     canRegenerate: !busy && !loading && !saving && !loadError && canRedo,
     send: async (prompt, attachments = []) => {
       if (regeneration.current) return;

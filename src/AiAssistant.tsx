@@ -1414,17 +1414,18 @@ export default function AiAssistant({
                 className="cf-ai-confirm"
                 role="alertdialog"
                 aria-modal="true"
-                aria-label={label('确认删除', 'Confirm Deletion')}
+                aria-label={assistant.confirmation.title || label('确认操作', 'Confirm Action')}
               >
+                {assistant.confirmation.title && <strong className="cf-ai-confirm-title">{assistant.confirmation.title}</strong>}
                 <p>{assistant.confirmation.message}</p>
                 <div className="cf-ai-actions">
                   <button className="cf-ai-secondary" onClick={() => assistant.confirmation?.resolve(false)}>
                     <X size={15} />
-                    {label('取消', 'Cancel')}
+                    {assistant.confirmation.cancelLabel || label('取消', 'Cancel')}
                   </button>
-                  <button className="cf-ai-danger" onClick={() => assistant.confirmation?.resolve(true)}>
+                  <button className={assistant.confirmation.danger === false ? 'cf-ai-primary' : 'cf-ai-danger'} onClick={() => assistant.confirmation?.resolve(true)}>
                     <Check size={15} />
-                    {label('确认删除', 'Delete')}
+                    {assistant.confirmation.confirmLabel || label('确认', 'Confirm')}
                   </button>
                 </div>
               </section>

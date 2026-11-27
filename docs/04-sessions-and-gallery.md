@@ -37,8 +37,15 @@
 
 ```tsx
 const assistant = useAssistant(runner, storage, {
-  beforeRegenerate: async ({ session, userEntry, assistantEntry }) => {
+  beforeRegenerate: async ({ session, userEntry, assistantEntry, confirm }) => {
     if (!await hostCanRedo(session, userEntry, assistantEntry)) return false;
+
+    const approved = await confirm(
+      '重新生成可能再次执行文档操作，是否继续？',
+      { title: '确认重新生成', confirmLabel: '继续', cancelLabel: '取消', danger: true }
+    );
+    if (!approved) return false;
+
     await hostUndoEffects(session, assistantEntry);
     return true;
   }
@@ -51,6 +58,55 @@ const viewAssistant = {
 ```
 
 `viewAssistant` 可传给 `AiAssistant` 提前控制入口显示；该标志不是安全校验，实际执行时仍由 `beforeRegenerate` 检查。回调收到的是会话和消息的快照副本。
+
+### 3. 组件内确认弹窗 (`assistant.confirm`)
+
+宿主可在执行敏感操作前调用 `assistant.confirm`，用于获取用户对外部副作用的明确授权，例如重新生成并再次调用工具、删除文档、覆盖宿主数据、执行不可撤销操作或产生费用的操作。组件会在面板内部展示确认条，并返回用户选择结果；宿主无需自行实现弹窗状态或渲染确认组件。
+
+```tsx
+async function deleteDocument() {
+  const approved = await assistant.confirm(
+    '删除后将无法恢复当前文档，是否继续？',
+    {
+      title: '确认删除文档',
+      confirmLabel: '删除',
+      cancelLabel: '取消',
+      danger: true
+    }
+  );
+
+  if (!approved) return;
+  await hostDeleteDocument();
+}
+```
+
+- `assistant.confirm(message, options?)`：打开组件内确认条，并在确认或取消后解析为 `Promise<boolean>`。
+- `message`：确认说明，必填。
+- `options.title`：可选标题，未提供时使用组件默认确认标题。
+- `options.confirmLabel`：可选确认按钮文案，默认为「确认」。
+- `options.cancelLabel`：可选取消按钮文案，默认为「取消」。
+- `options.danger`：是否使用危险操作样式，默认为 `true`；传入 `false` 可使用普通确认样式。
+- 用户点击取消、按面板 `Escape`、关闭面板或确认请求失效时，Promise 返回 `false`。
+- 用户点击确认按钮时，Promise 返回 `true`。
+- 同一时刻只保留一个确认请求；再次调用会先取消前一个未完成请求，并展示新的确认内容。
+- 此方法适合宿主删除文档、覆盖内容、执行不可撤销操作等场景，不会自动执行宿主业务逻辑。宿主应根据返回值决定是否继续。
+
+组件当前会通过公开控制器暴露 `assistant.confirmation`；它表示正在等待用户选择的确认请求，宿主通常只需调用 `assistant.confirm(...)`。只有需要读取弹窗状态或主动调用 `resolve` 的高级集成场景才直接使用 `assistant.confirmation`。
+
+在 `beforeRegenerate` 回调中可直接使用上下文提供的 `confirm` 入口：
+
+```tsx
+beforeRegenerate: async ({ confirm }) => {
+  return confirm('重新生成可能再次执行文档操作，是否继续？', {
+    title: '确认重新生成',
+    confirmLabel: '继续',
+    cancelLabel: '取消',
+    danger: true
+  });
+}
+```
+
+这与 `assistant.confirm(...)` 使用相同的组件内部弹窗和结果协议。
 
 ---
 

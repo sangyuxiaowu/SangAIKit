@@ -2167,6 +2167,15 @@
   background: #be123c;
 }
 
+.cf-ai-primary {
+  background: var(--ai-accent);
+  color: white;
+}
+
+.cf-ai-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
 /* 确认操作条 */
 .cf-ai-confirm {
   padding: 12px 14px;
@@ -2174,6 +2183,13 @@
   border-top: 1px solid rgba(225, 29, 72, 0.5);
   flex-shrink: 0;
   overflow-wrap: anywhere;
+}
+
+.cf-ai-confirm-title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ai-text);
+  font-size: 13px;
 }
 
 .cf-ai-confirm p {
