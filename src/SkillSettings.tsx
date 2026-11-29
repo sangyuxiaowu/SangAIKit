@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useId, useRef, useLayoutEffect, useContext } from 'react';
+import React, { useState, useMemo, useId, useRef, useEffect, useLayoutEffect, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen,
@@ -20,10 +20,11 @@ import {
   Wand2,
   FolderDown,
   SlidersHorizontal,
-  ExternalLink
+  ExternalLink,
+  ShieldCheck
 } from 'lucide-react';
 import type { AiSkillConfig } from './settingsTypes';
-import { normalizeSkills } from './skills';
+import { MAX_BUILT_IN_SKILLS, normalizeSkills } from './skills';
 import { ResolvedThemeContext } from './useResolvedTheme';
 
 export interface SkillPreset {
@@ -35,12 +36,14 @@ export interface SkillSettingsProps {
   skills: AiSkillConfig[];
   onChange: (skills: AiSkillConfig[]) => void | Promise<void>;
   english: boolean;
+  /** 宿主应用内置的只读技能：仅展示与预览，不写入用户配置，同名以用户技能为准 */
+  builtInSkills?: AiSkillConfig[];
   presets?: SkillPreset[];
   exportPrefix?: string;
   renderConfirm?: (message: string, onCancel: () => void, onConfirm: () => void) => React.ReactNode;
 }
 
-export default function SkillSettings({ skills = [], onChange, english, presets = [], exportPrefix = 'sang-ai-skills', renderConfirm }: SkillSettingsProps) {
+export default function SkillSettings({ skills = [], onChange, english, builtInSkills, presets = [], exportPrefix = 'sang-ai-skills', renderConfirm }: SkillSettingsProps) {
   const resolvedTheme = useContext(ResolvedThemeContext);
   const formId = useId();
   const editorRef = useRef<HTMLDivElement>(null);
@@ -103,6 +106,19 @@ export default function SkillSettings({ skills = [], onChange, english, presets 
         (s.content && s.content.toLowerCase().includes(term))
     );
   }, [skills, searchTerm]);
+
+  // 与 mergeSkills 的注入顺序一致：内置技能只展示真正会被注入的前 MAX_BUILT_IN_SKILLS 条
+  const builtInList = useMemo(() => (builtInSkills ?? []).slice(0, MAX_BUILT_IN_SKILLS), [builtInSkills]);
+  const userNames = useMemo(() => new Set(skills.map(skill => skill.name.toLowerCase())), [skills]);
+  const filteredBuiltInSkills = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term) return builtInList;
+    return builtInList.filter(skill =>
+      skill.name.toLowerCase().includes(term) ||
+      (skill.description && skill.description.toLowerCase().includes(term)) ||
+      (skill.content && skill.content.toLowerCase().includes(term))
+    );
+  }, [builtInList, searchTerm]);
 
   // 开始新建技能
   const handleStartCreate = () => {
@@ -220,6 +236,18 @@ export default function SkillSettings({ skills = [], onChange, english, presets 
     void persistSkills([...skills, newSkill]);
   };
 
+  // 把内置技能复制成可编辑的自定义技能
+  const handleCopyBuiltIn = (skill: AiSkillConfig) => {
+    const taken = new Set(skills.map(s => s.name.toLowerCase()));
+    let newName = `${skill.name}-custom`;
+    let counter = 1;
+    while (taken.has(newName.toLowerCase())) {
+      counter++;
+      newName = `${skill.name}-custom-${counter}`;
+    }
+    void persistSkills([...skills, { name: newName, description: skill.description, content: skill.content }]);
+  };
+
   // 导出为 JSON
   const handleExportJson = () => {
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(skills, null, 2));
@@ -313,7 +341,7 @@ export default function SkillSettings({ skills = [], onChange, english, presets 
               <h3 className="text-sm font-bold text-white tracking-tight flex items-center gap-2">
                 <span>{label('AI 技能库 (SKILL System)', 'AI Skills Library')}</span>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                  {skills.length} {label('项规则已装载', 'loaded')}
+                  {skills.length + builtInList.length} {label('项规则已装载', 'loaded')}
                 </span>
               </h3>
             </div>
@@ -502,10 +530,95 @@ export default function SkillSettings({ skills = [], onChange, english, presets 
         </div>
 
         <div className="text-xs text-slate-400 font-medium">
-          {label(`共 ${skills.length} 个技能`, `Total ${skills.length} skills`)}
+          {builtInList.length > 0
+            ? label(`共 ${skills.length + builtInList.length} 个技能（内置 ${builtInList.length}）`, `Total ${skills.length + builtInList.length} skills (${builtInList.length} built-in)`)
+            : label(`共 ${skills.length} 个技能`, `Total ${skills.length} skills`)}
           {searchTerm && ` (${label(`匹配 ${filteredSkills.length} 个`, `${filteredSkills.length} matched`)})`}
         </div>
       </div>
+
+      {/* 内置技能（应用随版本下发，只读） */}
+      {filteredBuiltInSkills.length > 0 && (
+        <div className="rounded-2xl border border-slate-800/80 bg-slate-900/30 p-4 space-y-3">
+          <div className="space-y-0.5 pb-2 border-b border-slate-800">
+            <h4 className="text-xs font-bold text-slate-200 flex items-center gap-2">
+              <ShieldCheck size={15} className="text-emerald-400" />
+              <span>{label('内置技能', 'Built-in Skills')}</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-medium">
+                {label('只读', 'Read-only')}
+              </span>
+            </h4>
+            <p className="text-[11px] text-slate-500">
+              {label('随应用版本提供，只读；同名时以你自定义的技能为准。', 'Shipped with the app, read-only; your custom skill wins on a name conflict.')}
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            {filteredBuiltInSkills.map(skill => {
+              const expandKey = `builtin:${skill.name}`;
+              const isExpanded = Boolean(expandedCards[expandKey]);
+              return (
+                <div key={expandKey} className="rounded-xl border border-slate-800 bg-slate-950/40 overflow-hidden">
+                  <div className="p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(expandKey)}
+                        className="mt-0.5 p-1 rounded-lg text-slate-400 hover:text-white bg-slate-800/60 transition-colors shrink-0 cursor-pointer"
+                        title={isExpanded ? label('收起规则详情', 'Collapse rules') : label('展开查看规则详情', 'Expand rules')}
+                      >
+                        {isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                      </button>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-xs font-bold text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded-lg border border-emerald-500/20">
+                            {skill.name}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-500">
+                            {skill.content.length} {label('字', 'chars')} · ~{Math.ceil(skill.content.length / 4)} tokens
+                          </span>
+                          {userNames.has(skill.name.toLowerCase()) && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25 font-medium">
+                              {label('已被你的同名技能覆盖', 'Overridden by your skill')}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400 leading-relaxed">{skill.description}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-start">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyContent(skill)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                        title={label('复制 Markdown 内容', 'Copy Markdown content')}
+                      >
+                        {copiedSkillName === skill.name ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyBuiltIn(skill)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600/20 text-slate-300 hover:text-indigo-200 text-xs font-semibold transition-colors cursor-pointer"
+                        title={label('复制为可编辑的自定义技能', 'Copy as editable skill')}
+                      >
+                        {label('复制为自定义', 'Copy as custom')}
+                      </button>
+                    </div>
+                  </div>
+                  {isExpanded && (
+                    <div className="px-3 pb-3">
+                      <pre className="text-xs font-mono text-slate-300 bg-slate-950/80 p-3 rounded-xl border border-slate-850/80 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-60 custom-scrollbar select-text">
+                        {skill.content}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 技能列表卡片区域 */}
       <div className="space-y-3">
@@ -710,7 +823,7 @@ export default function SkillSettings({ skills = [], onChange, english, presets 
         </div>
       </div>}
       {pendingDelete !== null && createPortal(
-        <div className="sang-ai-portal" data-theme={resolvedTheme}>{(renderConfirm || ((message, onCancel, onConfirm) => <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-950/60"><div role="alertdialog" aria-modal="true" className="bg-slate-900 border border-slate-800 rounded-xl p-6 text-slate-100"><p>{message}</p><div className="flex justify-end gap-3 mt-4"><button type="button" className="px-4 py-2 bg-slate-800" onClick={onCancel}>{label('取消', 'Cancel')}</button><button type="button" className="px-4 py-2 bg-red-600 text-white" onClick={onConfirm}>{label('删除', 'Delete')}</button></div></div></div>))(
+        <div className="sang-ai-portal" data-theme={resolvedTheme}>{(renderConfirm || ((message, onCancel, onConfirm) => <SkillDeleteDialog message={message} english={english} onCancel={onCancel} onConfirm={onConfirm} />))(
           label(`确定删除技能“${pendingDelete}”吗？`, `Delete skill "${pendingDelete}"?`),
           () => setPendingDelete(null),
           () => {
@@ -722,5 +835,82 @@ export default function SkillSettings({ skills = [], onChange, english, presets 
         document.body
       )}
     </fieldset>
+  );
+}
+
+interface SkillDeleteDialogProps {
+  message: string;
+  english: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+/** 删除技能的确认浮层：与配置中心其它弹层一致的遮罩、圆角、配色与动效，支持 Esc 关闭。 */
+function SkillDeleteDialog({ message, english, onCancel, onConfirm }: SkillDeleteDialogProps) {
+  const label = (zh: string, en: string) => (english ? en : zh);
+  const titleId = useId();
+  const descriptionId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      onCancel();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      previous?.focus();
+    };
+  }, [onCancel]);
+
+  return (
+    <div
+      className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm animate-in fade-in duration-150"
+      onClick={onCancel}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-800/80 bg-slate-900 shadow-2xl shadow-black/50 animate-in fade-in zoom-in-95 duration-150"
+        onClick={event => event.stopPropagation()}
+      >
+        <div className="flex items-start gap-3 px-5 pt-5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-400">
+            <Trash2 size={16} />
+          </span>
+          <div className="min-w-0 space-y-1.5">
+            <h4 id={titleId} className="text-sm font-bold text-slate-100">{label('删除技能', 'Delete Skill')}</h4>
+            <p id={descriptionId} className="text-xs leading-relaxed text-slate-400 break-words">{message}</p>
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              {label('删除后正文与触发描述都会丢弃，需要时得重新添加。', 'Its rules and trigger description are discarded and must be added again.')}
+            </p>
+          </div>
+        </div>
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-800 bg-slate-900/60 px-5 py-3">
+          <button
+            ref={cancelRef}
+            type="button"
+            onClick={onCancel}
+            className="rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:bg-slate-700 hover:text-white cursor-pointer"
+          >
+            {label('取消', 'Cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-rose-950/40 transition-colors hover:bg-rose-500 cursor-pointer"
+          >
+            <Trash2 size={13} />
+            <span>{label('确认删除', 'Delete')}</span>
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

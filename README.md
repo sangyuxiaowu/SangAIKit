@@ -115,7 +115,7 @@ const send = createResponsesSender({
 
 模型配置页的“连接测试”会真实请求当前端点和模型的 Responses API，固定发送 system `this is a test` 与 user `Say OK`；请求不注册工具、不保存服务端会话，30 秒超时。测试使用模型当前的思考开关和强度，不支持思考时不发送思考参数；关闭 Agnes 思考时使用 `chat_template_kwargs.enable_thinking: false`，其他模型使用 `reasoning.effort: none`。只有返回正常的非空文本才显示成功。该测试验证 Responses API 可用性，不验证图像生成端点或其他自定义工具。
 
-生图、SKILL、字体和抠图工具由组件库内置，发送器每轮创建独立工具实例；也可以手动调用 `createBuiltInTools({ config, features, loadImage, saveImage })`，将返回的 `tools` 与宿主业务工具合并。图片工具可使用会话读写适配器或宿主扩展，不要与同名宿主工具重复注册。没有已启用且有效的生图模型，或既没有图片读写适配器也没有生图宿主扩展时，不会注册生图工具或追加生图提示词。宿主仍应提供自己的权限和确认机制，详见[内置工具链](docs/03-features-and-tools.md#内置工具链-createbuiltintools)。
+生图、SKILL、字体和抠图工具由组件库内置，发送器每轮创建独立工具实例；也可以手动调用 `createBuiltInTools({ config, features, builtInSkills, loadImage, saveImage })`，将返回的 `tools` 与宿主业务工具合并；`builtInSkills` 用于把随代码发布的只读技能并入 `skill` 工具，同名时用户技能优先。图片工具可使用会话读写适配器或宿主扩展，不要与同名宿主工具重复注册。没有已启用且有效的生图模型，或既没有图片读写适配器也没有生图宿主扩展时，不会注册生图工具或追加生图提示词。宿主仍应提供自己的权限和确认机制，详见[内置工具链](docs/03-features-and-tools.md#内置工具链-createbuiltintools)。
 
 例如，使用自己的后端代理时，可先实现会话存储和发送适配器：
 

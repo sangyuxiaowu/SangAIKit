@@ -19,7 +19,7 @@ it('edits the reference image limit including zero', async () => {
   const root = createRoot(host);
   try {
     await act(async () => root.render(<ImageModelSettings config={config} onChange={onChange} english={false} />));
-    const field = host.querySelector<HTMLInputElement>(`#${model.id}-references`)!;
+    const field = host.querySelector<HTMLInputElement>(`[id="${model.id}-references"]`)!;
     expect(field.value).toBe('5');
     expect(field.min).toBe('0');
     await act(async () => {

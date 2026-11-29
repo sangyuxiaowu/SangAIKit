@@ -29,6 +29,7 @@ registry.registerMany([
 const availableTools = listAvailableTools({
   config,
   features,
+  builtInSkills: productSkills,
   hostTools: registry.list(),
   builtInOverrides: {
     skill: { group: '创作规范', uiDescription: '读取项目内配置的文风与写作规范' },
@@ -43,11 +44,11 @@ const sender = createResponsesSender({
   model,
   instructions: session.sentSystemPrompt ?? session.systemPrompt ?? config.systemPrompt,
   tools: registry.list(),
-  builtIn: { config, features, loadImage, saveImage },
+  builtIn: { config, features, builtInSkills: productSkills, loadImage, saveImage },
   enabledTools: session.enabledTools ?? availableTools.filter(tool => tool.defaultEnabled !== false).map(tool => tool.name)
 });
 ```
 
 `availableTools` 用于向 `AiAssistant` 展示选择器；发送器仍需分别接收宿主工具、内置工具配置和会话工具白名单。`createResponsesSender` 的 `enabledTools: undefined` 表示允许所有已注册工具，`[]` 表示全部禁用；`defaultEnabled` 是界面与工具筛选元数据，不会自动限制发送器。上例在会话未指定白名单时，将默认勾选项转换成显式白名单，使界面和请求一致。也可使用 `filterSessionTools` 或 `resolveSessionTools` 辅助选择；实际发送器的 `enabledTools` 仍应与选中项一致。
 
-未启用的内置工具及对应提示词不会发送给模型。宿主负责业务工具参数校验、权限和副作用处理；多模态结果与内置工具接入见[功能开关与工具调用链](./03-features-and-tools.md)。
+未启用的内置工具及对应提示词不会发送给模型。`skill` 工具的可用技能清单由 `config.skills` 与内置技能合并而成：`listAvailableTools` 可通过顶层 `builtInSkills` 或 `builtIn.builtInSkills` 接收内置技能（发送器的 `builtIn` 参数同样接收 `builtInSkills`），同名时用户技能优先；会话工具里取消勾选 `skill` 后，该轮既不发送 `skill` 工具也不再注入技能摘要。`builtInOverrides.skill` 只改界面元数据，不影响这条规则。宿主负责业务工具参数校验、权限和副作用处理；多模态结果与内置工具接入见[功能开关与工具调用链](./03-features-and-tools.md)。

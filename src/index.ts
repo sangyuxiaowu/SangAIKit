@@ -31,7 +31,7 @@ export { createBrowserAiStore } from './browserAiStore';
 export type { StoredChatSession, ChatUiState, EncryptedSecret } from './configStore';
 export { appendReasoningActivity, estimateResponseInput, normalizeUsage, orderResponseActivity, prepareResponseInput, sanitizeResponseItems, sessionUsageSummary, sumUsage } from './conversationUtils';
 export { runToolLoop } from './toolLoop';
-export { MAX_SKILLS, MAX_SKILL_CONTENT, normalizeSkills, skillsPrompt, readSkill } from './skills';
+export { MAX_SKILLS, MAX_BUILT_IN_SKILLS, MAX_SKILL_CONTENT, normalizeSkills, mergeSkills, skillsPrompt, readSkill } from './skills';
 export { DEFAULT_AI_FEATURES, normalizeAiFeatures } from './features';
 export { createBuiltInTools } from './builtInTools';
 export type { BuiltInToolOptions, ImageToolExtension, ImageToolExtensions, ImageToolResult, ImageToolSchemaExtension } from './builtInTools';

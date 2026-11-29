@@ -5,6 +5,8 @@ import { marked } from 'marked';
 import { BookOpen, Bot, Image as ImageIcon, LayoutDashboard, LoaderCircle, MessageSquare, Monitor, Moon, Palette, Rocket, RotateCcw, Scissors, Sliders, Sparkles, Sun, Trash2, Wand2 } from 'lucide-react';
 import { AiAssistant, AiSettings, ConfigDecryptionError, EncryptionKeySettings, FontSettings, ImageModelSettings, ModelControls, SkillSettings, TokenUsageBar, DEFAULT_SETTINGS, availableImageModels, createBrowserAiStore, createEndpoint, createImageUpload, createKeyBackupCodec, createModel, createToolRegistry, listAvailableTools, normalizeConfig, normalizeAiFeatures, resolveSelection, selectModel, sessionUsageSummary, sumUsage, updateActiveModel, useFloatingPanel, useResolvedTheme, type AiConfig, type AiFeatures, type AssistantTheme, type ComposerController, type FloatingStore, type InsertGalleryImageInput, type PlaceholderConfig, type PlaceholderItem, type ResponsesRequestSnapshot, type StartSessionOptions } from '../src';
 import { DEMO_FEATURES, forkDemoConversation, loadDemoImage, seedDemoShowcaseSession, useDemoAssistant } from './useDemoAssistant';
+import { DEMO_BUILT_IN_SKILLS } from './demoBuiltInSkills';
+import { DEMO_SKILL_PRESETS } from './demoSkillPresets';
 import DemoIntegrationSettings from './DemoIntegrationSettings';
 import DemoColorMatting from './DemoColorMatting';
 import DemoRequestInspector, { redactRequestSnapshot } from './DemoRequestInspector';
@@ -223,6 +225,7 @@ function Demo() {
         config,
         features,
         hostTools,
+        builtInSkills: DEMO_BUILT_IN_SKILLS,
         builtInOverrides: {
           skill: {
             group: { zh: '创作规范', en: 'Writing Guides' },
@@ -721,7 +724,7 @@ function Demo() {
                     askQuestionTimeoutSeconds={config.askQuestionTimeoutSeconds ?? DEFAULT_SETTINGS.askQuestionTimeoutSeconds}
                     onLimitChange={updateLimit}
                     validImageModelCount={availableImageModels(config).length}
-                    skillCount={config.skills?.length ?? 0}
+                    skillCount={(config.skills?.length ?? 0) + DEMO_BUILT_IN_SKILLS.length}
                     hostToolNames={hostTools.map(tool => tool.name)}
                     onReset={resetIntegration}
                   />
@@ -911,8 +914,9 @@ function Demo() {
           defaults={defaults}
           showTurnLimits={harness.showTurnLimits}
           supportsVision={active.endpoint.id === 'local-demo' ? harness.demoSupportsVision : active.model.supportsVision}
+          builtInSkills={DEMO_BUILT_IN_SKILLS}
           renderImageModels={(draft, onChange, english) => <ImageModelSettings config={draft} onChange={onChange} english={english} />}
-          renderSkills={(skills, onChange, english) => <SkillSettings skills={skills} onChange={onChange} english={english} />}
+          renderSkills={(skills, onChange, english, builtIns) => <SkillSettings skills={skills} onChange={onChange} english={english} builtInSkills={builtIns ?? DEMO_BUILT_IN_SKILLS} presets={DEMO_SKILL_PRESETS} />}
           renderFonts={(fonts, onChange, english, enabled) => (
             <FontSettings
               fonts={fonts}

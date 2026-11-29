@@ -124,7 +124,7 @@ const ToggleSwitch: React.FC<{
 
 export default function AiSettings({ config, features: featureSettings, onSave, onBack, english, theme = 'dark', store, onKeyChanged, initialSecurity,
   createEndpoint, createModel, normalizeConfig, resolveSelection, defaults,
-  renderImageModels, renderBackgroundRemoval, renderFonts, renderSkills, renderEncryption, showTurnLimits = true, supportsVision = true, recommendedSnippets = [], notice }: SettingsProps) {
+  renderImageModels, renderBackgroundRemoval, renderFonts, renderSkills, renderEncryption, showTurnLimits = true, supportsVision = true, recommendedSnippets = [], builtInSkills, notice }: SettingsProps) {
   const { systemPrompt: SYSTEM_PROMPT, imageToolPrompt: DEFAULT_IMAGE_TOOL_PROMPT, quickSnippets: DEFAULT_QUICK_SNIPPETS,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES,
     askQuestionTimeoutSeconds: DEFAULT_ASK_QUESTION_TIMEOUT = 0 } = defaults;
@@ -1292,7 +1292,7 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
               </div>
             )}
 
-            {tab === 'skills' && renderSkills?.(draft.skills ?? [], handleSkillsChange, english)}
+            {tab === 'skills' && renderSkills?.(draft.skills ?? [], handleSkillsChange, english, builtInSkills)}
 
             {/* TAB: 系统提示词 */}
             {tab === 'prompt' && (

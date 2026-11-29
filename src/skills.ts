@@ -1,6 +1,8 @@
 import type { AiSkillConfig } from './settingsTypes';
 
 export const MAX_SKILLS = 50;
+/** 宿主随代码下发的内置技能上限；超出按数组顺序截断，不抛错，避免宿主多写条目就让整轮请求失败 */
+export const MAX_BUILT_IN_SKILLS = 20;
 export const MAX_SKILL_CONTENT = 50000;
 
 export function normalizeSkills(value: unknown): AiSkillConfig[] {
@@ -18,6 +20,20 @@ export function normalizeSkills(value: unknown): AiSkillConfig[] {
     if (typeof content !== 'string' || !content.trim() || content.length > MAX_SKILL_CONTENT) throw new Error('Skill content must contain 1-50000 characters.');
     return { name: normalizedName, description: description.trim(), content };
   });
+}
+
+/**
+ * 合并内置技能与用户技能。
+ * 用户技能优先：同名时以用户自定义的版本为准，内置副本不参与注入（内置正文只读，用户想改就新建同名技能覆盖）。
+ * 内置技能随宿主应用代码下发、不落用户配置，自身最多 MAX_BUILT_IN_SKILLS 条；与用户技能合计超过 MAX_SKILLS 时
+ * 按用户在前、内置在后的顺序截断，都不抛错——发送链路上抛错会造成整轮请求失败。
+ */
+export function mergeSkills(builtInSkills: AiSkillConfig[] = [], userSkills: AiSkillConfig[] = []): AiSkillConfig[] {
+  const builtIn = normalizeSkills(Array.isArray(builtInSkills) ? builtInSkills.slice(0, MAX_BUILT_IN_SKILLS) : builtInSkills);
+  const user = normalizeSkills(userSkills);
+  const overridden = new Set(user.map(skill => skill.name));
+  const keptBuiltIn = builtIn.filter(skill => !overridden.has(skill.name));
+  return [...user, ...keptBuiltIn].slice(0, MAX_SKILLS);
 }
 
 export function skillsPrompt(skills: AiSkillConfig[] = []): string {

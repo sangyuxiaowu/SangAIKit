@@ -11,11 +11,11 @@
 | 模块 / 导出项 | 职责定位 | 关键能力 |
 | --- | --- | --- |
 | `AiAssistant` | 悬浮主面板与对话工作台 | 拖拽移动、八方向及键盘缩放、最小化实时状态轮播、流式 Markdown、思考过程折叠、工具执行卡片、图片附件上传与预览 |
-| `AiSettings` | 全功能配置中心弹窗 | 多端点与模型管理、连接测试、生图模型、系统提示词、SKILL 规则、快捷短语、字体管理、密钥加密与宿主自定义扩展页（如智能抠图） |
+| `AiSettings` | 全功能配置中心弹窗 | 多端点与模型管理、连接测试、生图模型、系统提示词、SKILL 规则（含宿主内置的只读技能）、快捷短语、字体管理、密钥加密与宿主自定义扩展页（如智能抠图） |
 | `SessionList` | 历史会话与图片画廊 | 会话搜索、重命名、删除确认；图片画廊支持按「AI 生图 / 过程预览 / 参考附件」分类筛选、批量删除、大图预览及一键置入宿主工作区 |
 | `ModelControls` | 底部模型与思考控制器 | 输入框内联快速切换活动模型、开关思考推理（Reasoning）并调节推理强度（`minimal` / `low` / `medium` / `high` / `xhigh` / `max`） |
 | `TokenUsageBar` | 上下文与 Token 用量环 | 实时估算系统提示词、历史上下文与当前输入的 Token 占比，悬浮展示输入/输出/缓存/推理 Token 明细与生成速率 |
-| `SkillSettings` | SKILL 规则引擎管理 | 管理常驻摘要与按需读取的 Markdown 领域技能规则，支持预设库一键添加、克隆、JSON 导入导出与 Token 估算 |
+| `SkillSettings` | SKILL 规则引擎管理 | 管理常驻摘要与按需读取的 Markdown 领域技能规则，展示宿主内置的只读技能，支持预设库一键添加、克隆、JSON 导入导出与 Token 估算；同名时用户技能优先 |
 | `ImageModelSettings` | 多协议生图模型管理 | 内置 Kolors（硅基流动）、Agnes、GPT Image（OpenAI）三类适配器预设，自动识别尺寸比例、步数、引导系数与画质参数 |
 | `FontSettings` | 本地与开源字体管理 | 调用 Local Font Access API 扫描本机已安装中/西文字体，结合内置 Google Fonts（OFL 开源商用字体）向 AI 暴露排版资源 |
 | `EncryptionKeySettings` | 本机主密钥生命周期管理 | 基于 Web Crypto API 的不可导出 `CryptoKey` 管理，支持创建、无损轮换（自动重加密 API Key）、重置以及口令保护的 JSON 备份导入/导出 |

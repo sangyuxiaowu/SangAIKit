@@ -11,7 +11,7 @@
 | 属性名 | 默认值 | 控制范围与联动规则 |
 | --- | --- | --- |
 | `imageGeneration` | `true` | 控制配置中心「生图模型」与「系统提示词 -> 生图工具附加提示词」的显隐；仅当开启且存在**已启用并绑定有效端点**的生图模型时，才会向大模型注册 `generate_image` 工具并注入生图规范提示词。 |
-| `skills` | `true` | 控制配置中心「SKILL」标签页显隐；仅当开启且已配置至少 1 条技能规则时，向大模型注册 `skill` 工具并在系统提示词中附带技能摘要目录。 |
+| `skills` | `true` | 控制配置中心「SKILL」标签页显隐；仅当开启且存在至少 1 条技能（内置或用户配置）时，向大模型注册 `skill` 工具并在系统提示词中附带技能摘要目录。 |
 | `quickSnippets` | `true` | 控制配置中心「快捷短语」标签页及对话空白状态下的快捷提问胶囊展示。 |
 | `fontManagement` | `true` | 控制配置中心「其他设置 -> 字体资源与排版管理」板块及 `list_fonts` 工具的注册。关闭时不会注册字体工具，且自动屏蔽 `onlineFonts`。 |
 | `onlineFonts` | `true` | 从属于 `fontManagement`。开启时允许 `list_fonts` 返回内置 Google Fonts 开源商用字体目录并在设置页展示精选在线字体。 |
@@ -31,10 +31,35 @@
 显式提供可选 `builtIn` 配置时，`createResponsesSender` 才会调用 `createBuiltInTools` 生成本轮独立工具实例。宿主也可直接调用工厂，将原样的工具定义及 `execute` 接入自己的调度器；不重复声明同名工具，同名合并会报错。工具说明和参数说明统一使用中文，机器字段名保持英文。
 
 1. **`list_fonts`**：字体管理开启且已选择本地字体或启用在线字体时注册；两种来源都不可用时不注册。函数仍无参数，中文描述按实际来源展示本地字体、Google Fonts 精选目录或两者，返回内容与描述一致。需要单独获取工具定义时，将已有 `config` 和 `features` 传给 `builtInToolDefinitions`，由组件读取所需配置并生成与执行器一致的定义，不额外注入提示词。
-2. **`skill`**：按技能名称按需读取某项 SKILL 的完整 Markdown 规则全文，避免在每轮对话中全量塞入所有长篇规范以节省 Token。
+2. **`skill`**：按技能名称按需读取某项 SKILL 的完整 Markdown 规则全文，避免在每轮对话中全量塞入所有长篇规范以节省 Token。可用技能由宿主的 `builtInSkills`（随代码下发、只读、不写入用户配置）与 `config.skills` 合并而成：**同名时以用户自定义技能为准**，内置副本不再注入；总数超过 `MAX_SKILLS` 时按用户在前、内置在后的顺序截断。
 3. **`generate_image`**：调用已启用的生图模型（支持 `kolors`、`agnes`、`gpt-image`），支持文本生图与参考图重绘（引用会话中的 `attachment://` 图片 ID），生成结果自动写入 `saveImage` 并关联至工具事件卡片。
 4. **`list_image_models`**：仅多个可用生图模型时注册，返回模型介绍、版本及能力。单模型省略 `modelConfigId`，按能力裁剪尺寸、比例、质量和数量参数；多模型使用短模型 ID 选择。
 5. **`remove_background`**：接受原图 `imageId`，默认 U2NetP，可选择 BiRefNet、MODNet 或免模型颜色抠图。缺少资源时自动下载、验证和缓存，输出新的会话图片，不修改原图。详见[本地抠图](./background-removal.md)。
+
+### 内置技能（`builtInSkills`）
+
+宿主可以把随产品发布的领域规范（写作风格、合规口径、品牌术语）做成内置技能：正文跟着代码走，不写入用户配置，也不占用户的可编辑技能列表。
+
+```ts
+const productSkills = [
+  { name: 'brand-voice', description: '撰写对外文案时读取品牌语气与禁用词。', content: '……' }
+];
+
+createResponsesSender({
+  // …
+  builtIn: { config, features, builtInSkills: productSkills, loadImage, saveImage }
+});
+```
+
+- **注入内容**：只把名称与简介拼进 `<available_skills>` 摘要，正文由模型在需要时调用 `skill` 工具读取。约束与用户技能一致：`name` 小写字母、数字与单个连字符，`description` 不超过 1000 字符，正文不超过 50000 字符。
+- **与用户技能的关系**：同名时**用户自定义技能优先**，内置副本不参与合并，用户新建同名技能即可整份覆盖内置规则。
+- **数量上限**：内置技能自身最多 `MAX_BUILT_IN_SKILLS`（20）条，与用户技能合计不超过 `MAX_SKILLS`（50）；超限部分按用户在前、内置在后的顺序截断，不抛错——该合并发生在发送链路上，抛错会直接让整轮请求失败。
+- **会话内禁用**：`skill` 工具出现在会话工具选择器里，取消勾选后该轮既不发送 `skill` 工具，也不再注入 `<available_skills>` 摘要，等同于整轮禁用 SKILL；重新勾选即恢复。
+- **只读展示**：把同一份数组传给 `AiSettings` 的 `builtInSkills`，`SkillSettings` 会渲染独立的只读分区，可预览正文、复制正文或「复制为自定义」；被同名用户技能覆盖的内置卡片会显示覆盖标记。
+- 不要把内置正文同时写进系统提示词，否则摘要和正文重复占用上下文。
+- 宿主自己拼 `instructions` 时可用 `mergeSkills(builtInSkills, config.skills)` 与 `skillsPrompt(skills)`，与内置流程共用同一套合并与转义规则。
+
+> **与「精选技能预设」的区别**：预设在 `SkillSettings` 的 `presets` 里声明，只是候选文案，用户点击「加入我的技能」后才复制成自己的可编辑技能；内置技能随代码直接生效且只读，同名时被用户技能覆盖。
 
 默认情况下 `generate_image` 返回 `{images: [{id, name, type, size}], model, prompt}`，`remove_background` 返回 `{image: {id, name, type, size}, modelId}`。这两项默认使用会话图片读写，不认识项目或画布；`saveImage` / `onImage` 只负责保存及通知，不能隐式放置预览或中间结果。
 

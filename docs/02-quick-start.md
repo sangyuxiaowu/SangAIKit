@@ -214,7 +214,9 @@ function HostAssistant() {
       resolveSelection={resolveSelection}
       defaults={defaults}
       renderImageModels={(draft, onChange, eng) => <ImageModelSettings config={draft} onChange={onChange} english={eng} />}
-      renderSkills={(skills, onChange, eng) => <SkillSettings skills={skills} onChange={onChange} english={eng} />}
+      // 宿主随代码下发的只读技能：SKILL 页会多出一个只读分区，同名用户技能优先
+      builtInSkills={hostBuiltInSkills}
+      renderSkills={(skills, onChange, eng, builtInSkills) => <SkillSettings skills={skills} onChange={onChange} english={eng} builtInSkills={builtInSkills} />}
       renderFonts={(fonts, onChange, eng, enabled) => (
         <FontSettings fonts={fonts} onChange={onChange} english={eng} showLocalFonts={enabled.localFonts} showOnlineFonts={enabled.onlineFonts} />
       )}

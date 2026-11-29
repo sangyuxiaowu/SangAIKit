@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { builtInToolDefinitions, createBuiltInTools, type ImageToolExtension } from './builtInTools';
 import { createEndpoint } from './modelConfig';
 import { createImageModel, generateImages, imageCapabilities, imageModelToolId, validateImageModel } from './image-generation/index';
+import { MAX_BUILT_IN_SKILLS } from './skills';
 import type { AiConfig } from './settingsTypes';
 
 function config(): AiConfig {
@@ -11,6 +12,55 @@ function config(): AiConfig {
     skills: [{ name: 'review', description: 'Review text', content: 'Be concise.' }], localFonts: [{ family: 'Local Font', fullName: 'Local Font', styles: [] }] };
 }
 const options = (value: AiConfig) => ({ config: value, loadImage: async () => null, saveImage: async (blob: Blob, name: string) => ({ id: 'image', name, type: 'image/png' as const, size: blob.size }) });
+
+test('merges host built-in skills into the skill tool and lets the user skill win on name conflicts', async () => {
+  const value = config();
+  const builtInSkills = [{ name: 'review', description: 'Host built-in review', content: 'Built-in rules.' },
+    { name: 'layout', description: 'Host built-in layout', content: 'Layout rules.' }];
+  const builtIn = createBuiltInTools({ ...options(value), builtInSkills });
+
+  expect(builtIn.tools.map(tool => tool.name)).toEqual(['remove_background', 'list_fonts', 'skill', 'generate_image']);
+  expect(builtIn.instructions).toContain('Host built-in layout');
+  expect(builtIn.instructions).toContain('Review text');
+  expect(builtIn.instructions).not.toContain('Host built-in review');
+  const skill = builtIn.tools.find(tool => tool.name === 'skill')!;
+  expect((skill.parameters as any).properties.name.enum).toEqual(['review', 'layout']);
+  expect(await skill.execute!({ name: 'review' }, new AbortController().signal)).toMatchObject({ content: 'Be concise.' });
+  expect(value.skills).toHaveLength(1);
+
+  const withoutSkills = createBuiltInTools({ ...options({ ...value, skills: [] }), builtInSkills: [] });
+  expect(withoutSkills.tools.some(tool => tool.name === 'skill')).toBe(false);
+});
+
+test('caps merged skills at MAX_SKILLS without throwing and keeps user skills first', async () => {
+  const value = config();
+  const builtInSkills = [{ name: 'layout', description: 'Host built-in layout', content: 'Layout rules.' }];
+  const users = Array.from({ length: 50 }, (_, index) => ({ name: `user-${index}`, description: 'User skill', content: 'Rules.' }));
+  const builtIn = createBuiltInTools({ ...options({ ...value, skills: users }), builtInSkills });
+  const skill = builtIn.tools.find(tool => tool.name === 'skill')!;
+  const names = (skill.parameters as any).properties.name.enum as string[];
+  expect(names).toHaveLength(50);
+  expect(names[0]).toBe('user-0');
+  expect(names).not.toContain('layout');
+});
+
+test('caps host built-in skills at MAX_BUILT_IN_SKILLS without throwing and drops tool plus prompt when deselected', async () => {
+  const value = { ...config(), skills: [] };
+  const builtInSkills = Array.from({ length: 25 }, (_, index) => ({ name: `host-${index}`, description: 'Host rule', content: 'Rules.' }));
+  const builtIn = createBuiltInTools({ ...options(value), builtInSkills });
+  const skill = builtIn.tools.find(tool => tool.name === 'skill')!;
+  const names = (skill.parameters as any).properties.name.enum as string[];
+  expect(names).toHaveLength(MAX_BUILT_IN_SKILLS);
+  expect(names[0]).toBe('host-0');
+  expect(names).toContain(`host-${MAX_BUILT_IN_SKILLS - 1}`);
+  expect(names).not.toContain(`host-${MAX_BUILT_IN_SKILLS}`);
+
+  // 会话工具里不勾选 skill：工具与 <available_skills> 摘要一起停用
+  const deselected = createBuiltInTools({ ...options(value), builtInSkills, enabledTools: ['list_fonts'] });
+  expect(deselected.tools.map(tool => tool.name)).toEqual(['list_fonts']);
+  expect(deselected.instructions).not.toContain('<available_skills>');
+  expect(deselected.instructions).not.toContain('Host rule');
+});
 
 test('registers built-in tools independently and keeps disabled configuration', async () => {
   const value = config();

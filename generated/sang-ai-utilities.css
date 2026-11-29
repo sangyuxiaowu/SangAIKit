@@ -78,7 +78,6 @@
       "Segoe UI Symbol", "Noto Color Emoji";
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
       "Courier New", monospace;
-    --color-red-600: oklch(57.7% .245 27.325);
     --color-amber-100: oklch(96.2% .059 95.617);
     --color-amber-200: oklch(92.4% .12 95.746);
     --color-amber-300: oklch(87.9% .169 91.605);
@@ -595,6 +594,10 @@
     margin-top: calc(var(--spacing) * 4);
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .mt-5, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).mt-5 {
+    margin-top: calc(var(--spacing) * 5);
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .mr-1, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).mr-1 {
     margin-right: var(--spacing);
   }
@@ -720,6 +723,10 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .h-8, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).h-8 {
     height: calc(var(--spacing) * 8);
+  }
+
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .h-9, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).h-9 {
+    height: calc(var(--spacing) * 9);
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .h-10, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).h-10 {
@@ -1427,6 +1434,16 @@
     }
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .border-rose-500\/25, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).border-rose-500\/25 {
+    border-color: #ff235740;
+  }
+
+@supports (color: color-mix(in lab, red, red)) {
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .border-rose-500\/25, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).border-rose-500\/25 {
+      border-color: color-mix(in oklab, var(--color-rose-500) 25%, transparent);
+    }
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .border-rose-500\/30, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).border-rose-500\/30 {
     border-color: #ff23574d;
   }
@@ -1883,10 +1900,6 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .bg-purple-400, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).bg-purple-400 {
     background-color: var(--color-purple-400);
-  }
-
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .bg-red-600, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).bg-red-600 {
-    background-color: var(--color-red-600);
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .bg-rose-400, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).bg-rose-400 {
@@ -2602,6 +2615,10 @@
     padding-block: calc(var(--spacing) * 2.5);
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .py-3, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).py-3 {
+    padding-block: calc(var(--spacing) * 3);
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .py-4, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).py-4 {
     padding-block: calc(var(--spacing) * 4);
   }
@@ -2644,6 +2661,10 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pt-4, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pt-4 {
     padding-top: calc(var(--spacing) * 4);
+  }
+
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pt-5, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pt-5 {
+    padding-top: calc(var(--spacing) * 5);
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .pr-1, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).pr-1 {
@@ -3137,6 +3158,16 @@
     }
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .shadow-black\/50, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).shadow-black\/50 {
+    --sang-ai-tw-shadow-color: #00000080;
+  }
+
+@supports (color: color-mix(in lab, red, red)) {
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .shadow-black\/50, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).shadow-black\/50 {
+      --sang-ai-tw-shadow-color: color-mix(in oklab, color-mix(in oklab, var(--color-black) 50%, transparent) var(--sang-ai-tw-shadow-alpha), transparent);
+    }
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .shadow-blue-600\/40, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).shadow-blue-600\/40 {
     --sang-ai-tw-shadow-color: #155dfc66;
   }
@@ -3344,6 +3375,16 @@
 @supports (color: color-mix(in lab, red, red)) {
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .shadow-rose-950\/10, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).shadow-rose-950\/10 {
       --sang-ai-tw-shadow-color: color-mix(in oklab, color-mix(in oklab, var(--color-rose-950) 10%, transparent) var(--sang-ai-tw-shadow-alpha), transparent);
+    }
+  }
+
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .shadow-rose-950\/40, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).shadow-rose-950\/40 {
+    --sang-ai-tw-shadow-color: #4d021866;
+  }
+
+@supports (color: color-mix(in lab, red, red)) {
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .shadow-rose-950\/40, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).shadow-rose-950\/40 {
+      --sang-ai-tw-shadow-color: color-mix(in oklab, color-mix(in oklab, var(--color-rose-950) 40%, transparent) var(--sang-ai-tw-shadow-alpha), transparent);
     }
   }
 
@@ -3732,6 +3773,16 @@
       background-color: var(--color-indigo-600);
     }
 
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:bg-indigo-600\/20:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:bg-indigo-600\/20:hover {
+      background-color: #4f39f633;
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:bg-indigo-600\/20:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:bg-indigo-600\/20:hover {
+        background-color: color-mix(in oklab, var(--color-indigo-600) 20%, transparent);
+      }
+    }
+
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:bg-indigo-600\/25:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:bg-indigo-600\/25:hover {
       background-color: #4f39f640;
     }
@@ -3888,6 +3939,10 @@
 
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:text-emerald-300:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:text-emerald-300:hover {
       color: var(--color-emerald-300);
+    }
+
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:text-indigo-200:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:text-indigo-200:hover {
+      color: var(--color-indigo-200);
     }
 
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:text-indigo-300:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:text-indigo-300:hover {
@@ -4152,6 +4207,10 @@
 
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:self-center, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:self-center {
       align-self: center;
+    }
+
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:self-start, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:self-start {
+      align-self: flex-start;
     }
 
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:p-4, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:p-4 {

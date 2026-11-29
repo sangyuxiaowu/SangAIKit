@@ -1,6 +1,7 @@
 import { createIndexedDbImageStore, createResponsesSender, getEntryModelContent, getSessionSystemPrompt, getSelectedReasoningEffort, resolvePlaceholders, resolveSelection, useAssistant, type AiConfig, type AiFeatures, type AssistantSnapshot, type AssistantStorage, type ChatMessage, type PlaceholderConfig, type RegisteredTool, type ResponsesRequestSnapshot, type ResponsesTool } from '../src';
 import type { AssistantController, AssistantForkEvent, ToolEvent } from '../src/assistantTypes';
 import type { SessionImage } from '../src/sessionTypes';
+import { DEMO_BUILT_IN_SKILLS } from './demoBuiltInSkills';
 
 const storageKey = 'sang-ai-kit-demo-snapshot-v2';
 export const DEMO_FEATURES: Readonly<AiFeatures> = { imageGeneration: true, skills: true, quickSnippets: true, fontManagement: true, onlineFonts: true, backgroundRemoval: true, placeholders: true, sessionToolPicker: true, askQuestions: false };
@@ -372,7 +373,7 @@ export function useDemoAssistant(
       }));
       let generatedImage: SessionImage | undefined;
       await createResponsesSender({ baseURL: endpoint.endpoint, apiKey: endpoint.apiKey, model: model.modelId,
-        instructions: activeSystemPrompt, builtIn: { config, features, loadImage: events.loadImage, saveImage: events.saveImage, askQuestions: events.askQuestions, onImage: image => { generatedImage ??= image; } },
+        instructions: activeSystemPrompt, builtIn: { config, builtInSkills: DEMO_BUILT_IN_SKILLS, features, loadImage: events.loadImage, saveImage: events.saveImage, askQuestions: events.askQuestions, onImage: image => { generatedImage ??= image; } },
         onRequest,
         maxOutputTokens: model.maxTokens, onReasoning: events.onReasoning, onUsage: events.onUsage,
         history: events.history, onHistory: events.onHistory, onLimit: events.onLimit, shouldYield: events.shouldYield,

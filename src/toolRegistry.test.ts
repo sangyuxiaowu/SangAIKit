@@ -78,6 +78,47 @@ test('listAvailableTools combines host business tools and SangAIKit built-in too
   ]);
 });
 
+test('listAvailableTools keeps built-in skills registered when the host passes its own skills list', () => {
+  const config: AiConfig = { ...sampleConfig(), skills: [] };
+  const builtInSkills = [{ name: 'product-guide', description: 'Product rules', content: 'Use short sentences.' }];
+
+  // 宿主显式给出空用户技能列表时，内置技能仍然要撑起 skill 工具
+  const explicitEmpty = listAvailableTools({ builtIn: { features: { skills: true }, skills: [], builtInSkills, config } });
+  expect(explicitEmpty.map(t => t.name)).toContain('skill');
+
+  // 未传用户技能列表时行为不变
+  const implicit = listAvailableTools({ builtIn: { features: { skills: true }, builtInSkills, config } });
+  expect(implicit.map(t => t.name)).toContain('skill');
+
+  // 顶层 builtInSkills 与 builtIn.builtInSkills 等价
+  const topLevel = listAvailableTools({ config, features: { skills: true }, builtInSkills });
+  expect(topLevel.map(t => t.name)).toContain('skill');
+
+  // 只有用户技能、没有内置技能时也不应凭空多出工具
+  const userOnly = listAvailableTools({ builtIn: { features: { skills: true }, skills: config.skills, config } });
+  expect(userOnly.map(t => t.name)).not.toContain('skill');
+});
+
+test('registry merges built-in skills with user skills, user version wins on同名', () => {
+  const userSkills = [{ name: 'novel-style', description: 'User style rules', content: 'User rules.' }];
+  const config: AiConfig = { ...sampleConfig(), skills: userSkills };
+  const builtInSkills = [
+    { name: 'novel-style', description: 'Built-in style rules', content: 'Built-in rules.' },
+    { name: 'product-guide', description: 'Product rules', content: 'Product rules.' }
+  ];
+
+  const resolved = resolveSessionTools({
+    builtIn: { features: { skills: true }, builtInSkills, config }
+  });
+
+  // 无同名的内置技能要注入，同名内置版本被用户版本顶掉且不重复列出
+  expect(resolved.instructions).toContain('<available_skills>');
+  expect(resolved.instructions).toContain('name="product-guide"');
+  expect(resolved.instructions).toContain('User style rules');
+  expect(resolved.instructions).not.toContain('Built-in style rules');
+  expect(resolved.instructions.match(/name="novel-style"/g)).toHaveLength(1);
+});
+
 test('createBuiltInTools and resolveSessionTools filter per-session enabledTools and prune unused prompts', () => {
   const config = sampleConfig();
   const hostTools = [makeHostTool('query_outline', '查询卷纲'), makeHostTool('query_character', '读取角色')];

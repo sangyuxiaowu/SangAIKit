@@ -1,12 +1,12 @@
 import type { ResponsesTool } from './openai';
-import type { AiConfig } from './settingsTypes';
+import type { AiConfig, AiSkillConfig } from './settingsTypes';
 import type { SessionImage } from './sessionTypes';
 import type { ImageQuality } from './image-generation/types';
 import { availableImageModels, generateImages, imageCapabilities, imageModelToolId, imageTimeoutSeconds } from './image-generation/index';
 import { blobToDataUrl } from './imageAttachments';
 import { listFonts, normalizeLocalFonts } from './fonts';
 import { normalizeAiFeatures, type AiFeatures } from './features';
-import { normalizeSkills, readSkill, skillsPrompt } from './skills';
+import { mergeSkills, readSkill, skillsPrompt } from './skills';
 import { createBackgroundRemovalTool } from './background-removal/tool';
 import { parseAskQuestionsArgs, type AskQuestionsHandler } from './askQuestions';
 import { builtInToolDefinitions } from './builtInToolDefinitions';
@@ -17,6 +17,8 @@ export type { ImageToolExtension, ImageToolExtensions, ImageToolResult, ImageToo
 
 export interface BuiltInToolOptions {
   config: AiConfig;
+  /** 宿主应用内置的只读技能；与 config.skills 合并后注册 skill 工具，同名以用户技能为准 */
+  builtInSkills?: AiSkillConfig[];
   features?: Partial<AiFeatures>;
   /** Optional session allowlist of tool names; when specified, only matching built-in tools and their prompt extensions are included */
   enabledTools?: readonly string[];
@@ -36,7 +38,7 @@ export function createBuiltInTools(options: BuiltInToolOptions): { tools: Respon
     throw new Error('Ask question timeout must be a non-negative safe integer.');
   }
   const askQuestionTimeoutSeconds = config.askQuestionTimeoutSeconds ?? 0;
-  const skills = features.skills ? normalizeSkills(config.skills) : [];
+  const skills = features.skills ? mergeSkills(options.builtInSkills, config.skills) : [];
   const fonts = features.fontManagement ? normalizeLocalFonts(config.localFonts) : [];
   const imageModels = features.imageGeneration && ((options.loadImage && options.saveImage) || options.imageExtensions?.generate_image) ? availableImageModels(config) : [];
   let failures = 0;

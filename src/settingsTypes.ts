@@ -45,6 +45,8 @@ export interface SettingsProps {
   showTurnLimits?: boolean;
   supportsVision?: boolean;
   recommendedSnippets?: (string | QuickSnippet)[];
+  /** 宿主应用内置的只读技能，透传给 renderSkills 展示 */
+  builtInSkills?: AiSkillConfig[];
   notice?: ReactNode;
   createEndpoint: (provider: 'openai' | 'deepseek' | 'agnes' | 'local' | 'custom') => AiEndpointConfig;
   createModel: (modelId: string) => AiModelConfig;
@@ -54,6 +56,6 @@ export interface SettingsProps {
   renderImageModels?: (config: AiConfig, onChange: (config: AiConfig) => void, english: boolean) => ReactNode;
   renderBackgroundRemoval?: (english: boolean) => ReactNode;
   renderFonts?: (fonts: LocalFontSelection[], onChange: (fonts: LocalFontSelection[]) => void, english: boolean, enabled: { localFonts: boolean; onlineFonts: boolean }) => ReactNode;
-  renderSkills?: (skills: AiSkillConfig[], onChange: (skills: AiSkillConfig[]) => Promise<void>, english: boolean) => ReactNode;
+  renderSkills?: (skills: AiSkillConfig[], onChange: (skills: AiSkillConfig[]) => Promise<void>, english: boolean, builtInSkills?: AiSkillConfig[]) => ReactNode;
   renderEncryption?: (manager: EncryptionManager, callbacks: { onStatus: (status: EncryptionStatus) => void; onBusy: (busy: boolean) => void; onBackupPending: (pending: boolean) => void; onChanged: () => Promise<void> }, english: boolean) => ReactNode;
 }

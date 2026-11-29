@@ -2,7 +2,7 @@ import type { ResponsesTool } from './openai';
 import { builtInToolDefinitions } from './builtInToolDefinitions';
 import { createBuiltInTools, type BuiltInToolOptions } from './builtInTools';
 import { availableImageModels } from './image-generation/index';
-import { normalizeSkills } from './skills';
+import { mergeSkills } from './skills';
 import type { AiConfig, AiSkillConfig } from './settingsTypes';
 import type { AiFeatures } from './features';
 import type { ImagePromptConfig } from './image-generation/types';
@@ -247,6 +247,8 @@ export interface ListAvailableToolsOptions {
   hostTools?: readonly RegisteredTool[];
   features?: Partial<AiFeatures>;
   skills?: AiSkillConfig[];
+  /** 宿主应用内置的只读技能；与 skills 合并，同名以用户技能为准。等价于 builtIn.builtInSkills */
+  builtInSkills?: AiSkillConfig[];
   config?: Partial<AiConfig>;
   imageModels?: ImagePromptConfig[];
   imageStorage?: boolean;
@@ -258,6 +260,8 @@ export interface ListAvailableToolsOptions {
   builtIn?: {
     features?: Partial<AiFeatures>;
     skills?: AiSkillConfig[];
+    /** 宿主应用内置的只读技能，与 skills 合并，同名以用户技能为准 */
+    builtInSkills?: AiSkillConfig[];
     config?: Partial<AiConfig>;
     imageModels?: ImagePromptConfig[];
     imageStorage?: boolean;
@@ -301,6 +305,7 @@ export function listAvailableTools(options: ListAvailableToolsOptions = {}): Too
   const builtInSource = options.builtIn ?? {
     features: options.features,
     skills: options.skills,
+    builtInSkills: options.builtInSkills,
     config: options.config,
     imageModels: options.imageModels,
     imageStorage: options.imageStorage,
@@ -311,15 +316,21 @@ export function listAvailableTools(options: ListAvailableToolsOptions = {}): Too
     options.config ||
     options.features ||
     options.skills ||
+    options.builtInSkills?.length ||
     options.imageModels ||
     options.imageStorage !== undefined ||
     options.imageExtensions
   );
   const derivedConfig = builtInSource.config;
+  const sourceSkills = 'skills' in builtInSource ? builtInSource.skills : undefined;
+  const sourceBuiltInSkills = options.builtInSkills ?? ('builtInSkills' in builtInSource ? (builtInSource.builtInSkills as AiSkillConfig[] | undefined) : undefined);
+  // 宿主即便显式传了 skills（哪怕是空列表），内置技能也要参与合并：否则注册表会漏掉 skill 工具
+  const declaredSkills = options.skills ?? sourceSkills ?? derivedConfig?.skills;
+  const effectiveSkills = sourceBuiltInSkills?.length ? mergeSkills(sourceBuiltInSkills, declaredSkills) : declaredSkills ?? [];
   const builtInDefs = hasBuiltInOptions
     ? builtInToolDefinitions({
         ...builtInSource,
-        skills: builtInSource.skills ?? (derivedConfig?.skills ? normalizeSkills(derivedConfig.skills) : undefined),
+        skills: effectiveSkills,
         imageModels: builtInSource.imageModels ?? (derivedConfig?.endpoints && derivedConfig?.imageModels ? availableImageModels(derivedConfig as AiConfig) : undefined),
         imageStorage: builtInSource.imageStorage ?? (derivedConfig !== undefined)
       })
