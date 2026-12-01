@@ -19,6 +19,7 @@ import {
   ListOrdered,
   LoaderCircle,
   Maximize2,
+  Mic,
   Minus,
   Plus,
   Play,
@@ -44,11 +45,14 @@ import { formatPlaceholderToken, tokenizePlaceholders } from './placeholders';
 import { resolveToolLabel } from './toolRegistry';
 import { ResolvedThemeContext, useResolvedTheme } from './useResolvedTheme';
 import { normalizeAiFeatures } from './features';
+import { getSpeechRecognitionConstructor, type SpeechRecognitionLike } from './speechRecognition';
 import '../generated/sang-ai-utilities.css';
 import './assistant.css';
 
 const USER_COLLAPSE_MAX_CHARS = 180;
 const USER_COLLAPSE_MAX_LINES = 4;
+const SPEECH_HOLD_DELAY = 600;
+const SPEECH_HOLD_MOVE_TOLERANCE = 8;
 
 function shouldCollapseUserText(text: string): boolean {
   const trimmed = text.trim();
@@ -90,6 +94,7 @@ export default function AiAssistant({
 }: AssistantViewProps) {
   const resolvedTheme = useResolvedTheme(theme);
   const features = normalizeAiFeatures(featureSettings);
+  const speechRecognitionConstructor = features.speechRecognition ? getSpeechRecognitionConstructor() : undefined;
   const [internalOpen, setInternalOpen] = useState(false);
   const isControlled = propOpen !== undefined;
   const open = isControlled ? propOpen : internalOpen;
@@ -111,6 +116,7 @@ export default function AiAssistant({
   const [processGroupOverrides, setProcessGroupOverrides] = useState<Record<string, boolean>>({});
   const prevBusyEntryIdRef = useRef<string | null>(null);
   const [prompt, setPrompt] = useState('');
+  const [isListening, setIsListening] = useState(false);
   const promptRef = useRef(prompt);
   promptRef.current = prompt;
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
@@ -123,6 +129,11 @@ export default function AiAssistant({
   const [resizingComposer, setResizingComposer] = useState(false);
   const composerResizeRef = useRef<{ startY: number; startHeight: number } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechTranscriptRef = useRef('');
+  const speechHoldCleanupRef = useRef<(() => void) | null>(null);
+  const composerVisibleRef = useRef(false);
+  composerVisibleRef.current = open && !floating.minimized && !settings && !showSessions;
   const toolsTriggerRef = useRef<HTMLButtonElement>(null);
   const toolsPopoverRef = useRef<HTMLDivElement>(null);
   const [imageUploads, setImageUploads] = useState<ImageUpload[]>([]);
@@ -139,6 +150,29 @@ export default function AiAssistant({
     setExpandedUserEntries({});
     setProcessGroupOverrides({});
   }, [assistant.activeSessionId]);
+
+  useEffect(() => {
+    if (speechRecognitionConstructor && open && !floating.minimized && !settings && !showSessions) return;
+    speechHoldCleanupRef.current?.();
+    if (!speechRecognitionRef.current) return;
+    const recognition = speechRecognitionRef.current;
+    if (speechRecognitionConstructor) {
+      recognition.stop();
+      return;
+    }
+    speechRecognitionRef.current = null;
+    speechTranscriptRef.current = '';
+    setIsListening(false);
+    recognition.abort();
+  }, [speechRecognitionConstructor, open, floating.minimized, settings, showSessions]);
+
+  useEffect(() => () => {
+    speechHoldCleanupRef.current?.();
+    const recognition = speechRecognitionRef.current;
+    speechRecognitionRef.current = null;
+    speechTranscriptRef.current = '';
+    recognition?.abort();
+  }, []);
 
   const activeStreamingEntryId = assistant.busy && assistant.entries.at(-1)?.role === 'assistant'
     ? assistant.entries.at(-1)!.id
@@ -411,6 +445,85 @@ export default function AiAssistant({
 
   const composerControllerRef = useRef<ComposerController>(composerController);
   composerControllerRef.current = composerController;
+
+  const startSpeechRecognition = (): SpeechRecognitionLike | null => {
+    if (!speechRecognitionConstructor || speechRecognitionRef.current) return null;
+
+    const recognition = new speechRecognitionConstructor();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = english ? 'en-US' : 'zh-CN';
+    speechTranscriptRef.current = '';
+    let recognitionError: string | null = null;
+    recognition.onresult = event => {
+      if (speechRecognitionRef.current !== recognition) return;
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        if (result.isFinal) speechTranscriptRef.current += result[0].transcript;
+      }
+    };
+    recognition.onerror = event => {
+      if (speechRecognitionRef.current !== recognition) return;
+      recognitionError = event.error === 'not-allowed' || event.error === 'service-not-allowed'
+        ? label('无法访问麦克风，请检查浏览器权限。', 'Microphone access was denied. Check your browser permissions.')
+        : label(`语音识别失败：${event.error}`, `Speech recognition failed: ${event.error}`);
+      setInputAlert(recognitionError);
+    };
+    recognition.onend = () => {
+      if (speechRecognitionRef.current !== recognition) return;
+      speechRecognitionRef.current = null;
+      setIsListening(false);
+      const transcript = speechTranscriptRef.current.trim();
+      speechTranscriptRef.current = '';
+      if (transcript) composerControllerRef.current.insertText(transcript, { focus: composerVisibleRef.current });
+      if (recognitionError) setInputAlert(recognitionError);
+    };
+    speechRecognitionRef.current = recognition;
+    setInputAlert(null);
+    setIsListening(true);
+    try {
+      recognition.start();
+    } catch (reason) {
+      speechRecognitionRef.current = null;
+      setIsListening(false);
+      setInputAlert(reason instanceof Error ? reason.message : String(reason));
+      return null;
+    }
+    return recognition;
+  };
+
+  const toggleSpeechRecognition = () => {
+    if (speechRecognitionRef.current) speechRecognitionRef.current.stop();
+    else startSpeechRecognition();
+  };
+
+  const startSpeechHold = (event: React.MouseEvent<HTMLTextAreaElement>) => {
+    if (event.button !== 0 || !speechRecognitionConstructor || speechRecognitionRef.current || speechHoldCleanupRef.current) return;
+    const { clientX, clientY } = event;
+    let heldRecognition: SpeechRecognitionLike | null = null;
+    const timer = window.setTimeout(() => {
+      heldRecognition = startSpeechRecognition();
+    }, SPEECH_HOLD_DELAY);
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onRelease);
+      window.removeEventListener('blur', onRelease);
+      speechHoldCleanupRef.current = null;
+    };
+    const onRelease = (release: Event) => {
+      if (release.type === 'mouseup' && (release as MouseEvent).button !== 0) return;
+      cleanup();
+      if (heldRecognition && speechRecognitionRef.current === heldRecognition) heldRecognition.stop();
+    };
+    const onMove = (move: MouseEvent) => {
+      if (!heldRecognition && Math.hypot(move.clientX - clientX, move.clientY - clientY) > SPEECH_HOLD_MOVE_TOLERANCE) cleanup();
+    };
+    speechHoldCleanupRef.current = cleanup;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onRelease);
+    window.addEventListener('blur', onRelease);
+  };
 
   useEffect(() => {
     if (!composerRef) return;
@@ -1631,7 +1744,7 @@ export default function AiAssistant({
                   {composerToolbarContent}
                 </div>
               )}
-              <div className={`cf-ai-composer-box relative flex flex-col rounded-xl border transition-colors focus-within:border-blue-500 bg-slate-950/70 border-slate-700/80${assistant.busy && !composerDisabled ? ' is-queuing' : ''}`}>
+              <div className={`cf-ai-composer-box relative flex flex-col rounded-xl border transition-colors focus-within:border-blue-500 bg-slate-950/70 border-slate-700/80${assistant.busy && !composerDisabled ? ' is-queuing' : ''}${isListening ? ' is-listening' : ''}`}>
                 {imageUploads.length > 0 && (
                   <div className="flex gap-2 overflow-x-auto px-2 pt-2">
                     {imageUploads.map((upload, index) => (
@@ -1661,6 +1774,7 @@ export default function AiAssistant({
                   rows={3}
                   style={composerHeight !== undefined ? { height: `${composerHeight}px` } : undefined}
                   aria-label={label('发送消息', 'Message')}
+                  title={speechRecognitionConstructor ? label('长按鼠标左键说话，松开结束识别', 'Hold the left mouse button to speak, release to stop') : undefined}
                   placeholder={
                     assistant.busy && !composerDisabled
                       ? label(
@@ -1682,6 +1796,7 @@ export default function AiAssistant({
                   onClick={event => syncSelection(event.currentTarget)}
                   onKeyUp={event => syncSelection(event.currentTarget)}
                   onBlur={event => syncSelection(event.currentTarget)}
+                  onMouseDown={startSpeechHold}
                   onPaste={event => {
                     if (!active.model.supportsVision) return;
                     const pastedImages = Array.from(event.clipboardData.items)
@@ -1705,6 +1820,12 @@ export default function AiAssistant({
                   }}
                   className="cf-ai-composer-textarea block w-full rounded-t-[11px] border-0 p-2.5 pb-1.5 text-xs focus:outline-none leading-normal bg-transparent text-slate-100 placeholder:text-slate-400 custom-scrollbar"
                 />
+                {isListening && (
+                  <div className="cf-ai-speech-status" role="status">
+                    <Mic size={13} aria-hidden="true" />
+                    <span>{label('正在识别语音…', 'Listening for speech…')}</span>
+                  </div>
+                )}
 
                 {/* 底部控制工具栏（独立流式占位，避免长文本滚动遮挡） */}
                 <div className="min-h-8 flex items-center justify-between gap-2 px-2 pb-1.5 pt-0.5 bg-transparent pointer-events-auto">
@@ -1739,6 +1860,20 @@ export default function AiAssistant({
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    {speechRecognitionConstructor && (
+                      <button
+                        type="button"
+                        onClick={toggleSpeechRecognition}
+                        aria-label={isListening ? label('停止语音输入', 'Stop voice input') : label('语音输入', 'Voice input')}
+                        aria-pressed={isListening}
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-slate-800 ${
+                          isListening ? 'text-rose-400 hover:text-rose-300' : 'text-slate-400 hover:text-emerald-300'
+                        }`}
+                        title={isListening ? label('停止语音输入', 'Stop voice input') : label('语音输入（也可长按输入框）', 'Voice input (or hold the input box)')}
+                      >
+                        <Mic size={14} />
+                      </button>
+                    )}
                     {assistant.busy ? (
                       <>
                         {!composerDisabled && (prompt.trim() || (active.model.supportsVision && imageUploads.length > 0)) && (

@@ -63,6 +63,32 @@ it('updates host features, keeps online fonts subordinate, and previews register
   }
 });
 
+it('allows disabling speech input through the host feature configuration', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const onFeaturesChange = vi.fn<(features: AiFeatures) => void>();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<DemoIntegrationSettings
+      features={{ ...DEFAULT_AI_FEATURES }}
+      onFeaturesChange={onFeaturesChange}
+      maxToolRounds={24}
+      maxImageFailures={3}
+      onLimitChange={vi.fn()}
+      validImageModelCount={1}
+      skillCount={0}
+      onReset={vi.fn()}
+    />));
+    const speechInput = Array.from(host.querySelectorAll<HTMLInputElement>('.demo-feature input'))
+      .find(input => input.parentElement?.textContent?.includes('语音输入'))!;
+    expect(speechInput.checked).toBe(true);
+    await act(async () => speechInput.click());
+    expect(onFeaturesChange).toHaveBeenCalledWith({ ...DEFAULT_AI_FEATURES, speechRecognition: false });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('accepts zero as an unlimited runtime limit', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const onLimitChange = vi.fn();

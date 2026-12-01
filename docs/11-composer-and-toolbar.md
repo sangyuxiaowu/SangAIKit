@@ -56,3 +56,13 @@
 ```
 
 输入框始终可编辑。生成期间是否允许提交取决于[消息队列](./03-features-and-tools.md#生成期间排队发送)；未开启队列时可先编辑下一条草稿，当前生成结束后再发送。
+
+## 语音输入
+
+浏览器提供 `SpeechRecognition` 或 `webkitSpeechRecognition` 时，发送按钮左侧会显示语音输入按钮。点击按钮开始或结束识别，也可在输入框内按住鼠标左键 600 毫秒开始识别、松开结束；拖动选取文本不会触发长按识别。浏览器可能要求允许访问麦克风；识别过程中输入框会显示状态，结束后识别文本插入当前光标位置。此功能默认开启，可通过 `AiAssistant` 的 `features` 配置关闭：
+
+```tsx
+<AiAssistant features={{ speechRecognition: false }} {...otherProps} />
+```
+
+不支持该 API 的浏览器不会显示语音输入按钮。

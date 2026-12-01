@@ -4,7 +4,7 @@ import type { SessionImage } from '../src/sessionTypes';
 import { DEMO_BUILT_IN_SKILLS } from './demoBuiltInSkills';
 
 const storageKey = 'sang-ai-kit-demo-snapshot-v2';
-export const DEMO_FEATURES: Readonly<AiFeatures> = { imageGeneration: true, skills: true, quickSnippets: true, fontManagement: true, onlineFonts: true, backgroundRemoval: true, placeholders: true, sessionToolPicker: true, askQuestions: false };
+export const DEMO_FEATURES: Readonly<AiFeatures> = { imageGeneration: true, skills: true, quickSnippets: true, fontManagement: true, onlineFonts: true, backgroundRemoval: true, placeholders: true, sessionToolPicker: true, askQuestions: false, speechRecognition: true };
 const images = createIndexedDbImageStore('sang-ai-kit-demo-images-v1');
 export const loadDemoImage = (sessionId: string, imageId: string) => images.loadImage(sessionId, imageId);
 const storage: AssistantStorage = {

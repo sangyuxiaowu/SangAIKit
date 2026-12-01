@@ -5,6 +5,7 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, expect, it, vi } from 'vitest';
 import 'fake-indexeddb/auto';
 import { AiAssistant, AiSettings, DEFAULT_SETTINGS, createBrowserAiStore, createEndpoint, createIndexedDbImageStore, createModel, normalizeConfig, resolveSelection, useAssistant, useResolvedTheme, type AiConfig, type AssistantController, type AssistantRunner, type AssistantSnapshot, type AssistantStorage } from '../src';
+import type { SpeechRecognitionLike, SpeechRecognitionResultEventLike } from '../src/speechRecognition';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -403,6 +404,177 @@ it('allows a host without frontend credentials and displays host send errors', a
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Host authorization required');
   } finally {
     await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('does not show speech input when the browser API is unavailable', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  vi.stubGlobal('SpeechRecognition', undefined);
+  vi.stubGlobal('webkitSpeechRecognition', undefined);
+  const controller: AssistantController = {
+    entries: [], sessions: [], activeSessionId: null, busy: false, loading: false, saving: false,
+    loadError: '', keyError: false, configError: '', executionError: null, confirmation: null,
+    send: vi.fn(async () => {}), stop: () => {}, newSession: async () => {}, selectSession: async () => {},
+    renameSession: async () => {}, deleteSession: async () => {}, reloadConfig: async () => {},
+    clearExecutionError: () => {}, retry: async () => {}, regenerate: async () => {}
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<AiAssistant
+      assistant={controller} floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+      open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+      active={{ model: { supportsVision: false } }} quickSnippets={[]}
+      loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined}
+      renderMarkdown={() => null} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null}
+    />));
+    expect(host.querySelector('[aria-label="Voice input"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('shows supported speech input by default and inserts the final transcript', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  let recognition: FakeSpeechRecognition | undefined;
+  class FakeSpeechRecognition implements SpeechRecognitionLike {
+    continuous = false;
+    interimResults = false;
+    lang = '';
+    onresult: SpeechRecognitionLike['onresult'] = null;
+    onerror: SpeechRecognitionLike['onerror'] = null;
+    onend: SpeechRecognitionLike['onend'] = null;
+    start = vi.fn();
+    stop = vi.fn(() => this.onend?.());
+    abort = vi.fn();
+    constructor() { recognition = this; }
+  }
+  vi.stubGlobal('webkitSpeechRecognition', FakeSpeechRecognition);
+  const controller: AssistantController = {
+    entries: [], sessions: [], activeSessionId: null, busy: false, loading: false, saving: false,
+    loadError: '', keyError: false, configError: '', executionError: null, confirmation: null,
+    send: vi.fn(async () => {}), stop: () => {}, newSession: async () => {}, selectSession: async () => {},
+    renameSession: async () => {}, deleteSession: async () => {}, reloadConfig: async () => {},
+    clearExecutionError: () => {}, retry: async () => {}, regenerate: async () => {}
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<AiAssistant
+      assistant={controller} floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+      open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+      active={{ model: { supportsVision: false } }} quickSnippets={[]}
+      loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined}
+      renderMarkdown={() => null} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null}
+    />));
+    const button = host.querySelector<HTMLButtonElement>('[aria-label="Voice input"]')!;
+    expect(button).toBeTruthy();
+    expect(button.nextElementSibling).toBe(host.querySelector('button[title="Send message (Ctrl+Enter)"]'));
+    expect(host.querySelector('.cf-ai-speech-status')).toBeNull();
+    await act(async () => button.click());
+    expect(recognition).toMatchObject({ continuous: true, interimResults: true, lang: 'en-US' });
+    expect(recognition?.start).toHaveBeenCalledOnce();
+    expect(host.querySelector('.cf-ai-composer-box')?.classList.contains('is-listening')).toBe(true);
+    expect(host.querySelector('[role="status"].cf-ai-speech-status')?.textContent).toContain('Listening for speech');
+    const results: SpeechRecognitionResultEventLike['results'] = [
+      { isFinal: true, length: 1, 0: { transcript: 'Captured words' } }
+    ];
+    await act(async () => {
+      recognition?.onresult?.({ resultIndex: 0, results });
+      host.querySelector<HTMLButtonElement>('[aria-label="Stop voice input"]')!.click();
+    });
+    expect(host.querySelector('textarea')?.value).toBe('Captured words');
+    expect(host.querySelector('.cf-ai-speech-status')).toBeNull();
+    expect(host.querySelector('.cf-ai-composer-box')?.classList.contains('is-listening')).toBe(false);
+    vi.useFakeTimers();
+    const textarea = host.querySelector('textarea')!;
+    const previousRecognition = recognition;
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      vi.advanceTimersByTime(599);
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      vi.advanceTimersByTime(1);
+    });
+    expect(recognition).toBe(previousRecognition);
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 20 }));
+      vi.advanceTimersByTime(600);
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    });
+    expect(recognition).toBe(previousRecognition);
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      vi.advanceTimersByTime(600);
+    });
+    const heldRecognition = recognition!;
+    expect(heldRecognition).not.toBe(previousRecognition);
+    expect(heldRecognition.start).toHaveBeenCalledOnce();
+    expect(host.querySelector('.cf-ai-speech-status')?.textContent).toContain('Listening for speech');
+    await act(async () => {
+      heldRecognition.onresult?.({ resultIndex: 0, results });
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+    });
+    expect(heldRecognition.stop).toHaveBeenCalledOnce();
+    expect(host.querySelector('.cf-ai-speech-status')).toBeNull();
+    expect(textarea.value).toBe('Captured wordsCaptured words');
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }));
+      vi.advanceTimersByTime(600);
+    });
+    expect(recognition).toBe(heldRecognition);
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      vi.advanceTimersByTime(600);
+    });
+    const blurredRecognition = recognition!;
+    await act(async () => window.dispatchEvent(new Event('blur')));
+    expect(blurredRecognition.stop).toHaveBeenCalledOnce();
+    expect(host.querySelector('.cf-ai-speech-status')).toBeNull();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Voice input"]')!.click());
+    const failedRecognition = recognition!;
+    await act(async () => {
+      failedRecognition.onresult?.({ resultIndex: 0, results });
+      failedRecognition.onerror?.({ error: 'network' });
+      failedRecognition.onend?.();
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Speech recognition failed: network');
+    expect(host.querySelector('.cf-ai-speech-status')).toBeNull();
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      vi.advanceTimersByTime(600);
+    });
+    const disabledRecognition = recognition!;
+    await act(async () => root.render(<AiAssistant
+      assistant={controller} floating={{ minimized: false, setMinimized: () => {}, resizeByKeyboard: () => {} }}
+      open language="en" title="Assistant" emptyTitle="Ready" emptyDescription="Ask"
+      active={{ model: { supportsVision: false } }} quickSnippets={[]} features={{ speechRecognition: false }}
+      loadImage={async () => null} createImageUpload={async () => { throw new Error('not used'); }}
+      imageModelForTool={() => undefined} sumUsage={() => undefined}
+      renderMarkdown={() => null} renderUsage={() => null} renderModelControls={() => null} renderSettings={() => null}
+    />));
+    expect(host.querySelector('[aria-label="Voice input"]')).toBeNull();
+    expect(disabledRecognition.abort).toHaveBeenCalledOnce();
+    expect(host.querySelector('.cf-ai-speech-status')).toBeNull();
+    await act(async () => {
+      textarea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      vi.advanceTimersByTime(600);
+    });
+    expect(recognition).toBe(disabledRecognition);
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
     host.remove();
   }
 });

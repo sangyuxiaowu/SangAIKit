@@ -1322,6 +1322,25 @@
   border-color: var(--ai-accent-border);
 }
 
+.cf-ai-composer-box.is-listening,
+.cf-ai-composer-box.is-listening:focus-within {
+  border-color: #e11d48;
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.18);
+}
+
+.cf-ai-speech-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px 6px;
+  color: #fda4af;
+  font-size: 12px;
+}
+
+.cf-ai-panel[data-theme='light'] .cf-ai-speech-status {
+  color: #be123c;
+}
+
 .cf-ai-queue-submit-btn {
   position: relative;
   top: -2px;
