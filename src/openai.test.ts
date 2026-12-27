@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createResponsesSender } from './openai';
 import { createEndpoint } from './modelConfig';
-import { createMemoryStore, executeMemoryTool } from './memory';
+import { createMemoryStore, executeMemoryTool, normalizeMemoryEntry, type MemoryOptions } from './memory';
 
 test('sends message history and streams text without storing the response', async () => {
   const originalFetch = globalThis.fetch;
@@ -407,7 +407,7 @@ test('injects memory into instructions only when the feature, store and a memory
     const config = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: 'System' };
     const store = createMemoryStore();
     await executeMemoryTool('memory_save', { content: '主角左手有疤' }, { store, projectId: 'p' }, new AbortController().signal);
-    const send = (features: Record<string, boolean>, enabledTools?: string[], memory = { store, projectId: 'p' }) =>
+    const send = (features: Record<string, boolean>, enabledTools?: string[], memory: MemoryOptions = { store, projectId: 'p' }) =>
       createResponsesSender({ baseURL: 'https://example.com/v1', apiKey: 'test', model: 'model', builtIn: { config, features, memory, enabledTools } })([{ role: 'user', content: 'Hi' }], new AbortController().signal, () => {});
     await send({ memory: true });
     expect(String(instructions)).toContain('主角左手有疤');
@@ -418,7 +418,62 @@ test('injects memory into instructions only when the feature, store and a memory
     expect(instructions).toBe('System');
     await send({ memory: true }, ['skill']);
     expect(instructions).toBe('System');
+    let reads = 0;
+    const countingStore = { ...store, list: async (...args: Parameters<typeof store.list>) => { reads++; return store.list(...args); } };
+    await send({ memory: true }, undefined, { store: countingStore, projectId: 'p', injectPrompt: false });
+    expect(instructions).toBe('System');
+    expect(reads).toBe(0);
+    expect(tools.map(tool => tool.name)).toContain('memory_get');
+    await send({ memory: true }, [], { store: countingStore, projectId: 'p' });
+    expect(instructions).toBe('System');
+    expect(reads).toBe(0);
+    await send({ memory: true }, ['memory_save'], { store: countingStore, projectId: 'p' });
+    expect(instructions).toBe('System');
+    expect(reads).toBe(0);
+    await send({ memory: true }, ['memory_list'], { store: countingStore, projectId: 'p' });
+    expect(instructions).toBe('System');
+    expect(reads).toBe(0);
     await send({ memory: true }, undefined, { store: { ...store, list: async () => { throw new Error('boom'); } }, projectId: 'p' });
     expect(String(instructions)).toStartWith('System');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('model can load full memory from an injected index or browse it when injection is disabled', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: Record<string, unknown>[] = [];
+  let disabled = false;
+  globalThis.fetch = Object.assign(async (_url: string | URL | Request, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    const output = disabled && requests.length === 1
+      ? [{ type: 'function_call', call_id: 'list', name: 'memory_list', arguments: '{}' }]
+      : requests.length === (disabled ? 2 : 1)
+        ? [{ type: 'function_call', call_id: 'get', name: 'memory_get', arguments: '{"ids":["detail"]}' }]
+        : [{ type: 'message', content: [{ type: 'output_text', text: 'Finished' }] }];
+    return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output } })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  }, { preconnect: originalFetch.preconnect }) as typeof fetch;
+  try {
+    const endpoint = createEndpoint('openai');
+    const config = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: 'System' };
+    const content = `${'示例'.repeat(70)}完整详情`;
+    const store = createMemoryStore([normalizeMemoryEntry({ id: 'detail', title: '项目检查', content })]);
+    const send = (injectPrompt: boolean) => createResponsesSender({
+      baseURL: 'https://example.com/v1', apiKey: 'test', model: 'model',
+      builtIn: { config, features: { memory: true }, memory: { store, injectPrompt } }
+    })([{ role: 'user', content: '如何检查？' }], new AbortController().signal, () => {});
+
+    await send(true);
+    expect(requests).toHaveLength(2);
+    expect(String(requests[0].instructions)).toContain('"id":"detail"');
+    expect(String(requests[0].instructions)).not.toContain('完整详情');
+    expect(JSON.stringify(requests[1].input)).toContain('完整详情');
+
+    requests.length = 0;
+    disabled = true;
+    await send(false);
+    expect(requests).toHaveLength(3);
+    expect(requests[0].instructions).toBe('System');
+    const listOutput = (requests[1].input as { type: string; call_id?: string; output?: string }[]).find(item => item.type === 'function_call_output' && item.call_id === 'list');
+    expect(JSON.parse(listOutput!.output!).memories[0].id).toBe('detail');
+    expect(JSON.stringify(requests[2].input)).toContain('完整详情');
   } finally { globalThis.fetch = originalFetch; }
 });

@@ -19,7 +19,7 @@
 | `placeholders` | `true` | 是否允许已配置的占位符解析；还需提供 `PlaceholderConfig`，详见[占位符](./10-placeholders.md)。 |
 | `sessionToolPicker` | `true` | 控制助手标题栏的会话工具选择器；也需要 `availableTools` 和控制器的 `setSessionTools`，可由 `showHeaderToolPicker` 覆盖。 |
 | `askQuestions` | `false` | **需主动启用**。开启后向模型注册 `ask_questions` 工具，允许一次性向用户提出单题或多题交互式问题（支持单选、多选、推荐项与自定义回复），并在 `AiAssistant` 中展示提问面板；支持通过 `config.askQuestionTimeoutSeconds` 配置无交互超时（秒，默认 `0` 一直等待），且在面板最小化胶囊状态下展示待回复提醒与一键展开入口。 |
-| `memory` | `false` | **需主动启用**。开启并通过 `builtIn.memory` 提供 `MemoryStore` 后，注册 `memory_search`、`memory_save`、`memory_delete` 并在请求中注入记忆摘要；详见[长期记忆](./13-memory.md)。 |
+| `memory` | `false` | **需主动启用**。开启并通过 `builtIn.memory` 提供 `MemoryStore` 后，注册记忆检索、浏览、读取、保存和删除工具；默认注入置顶记忆及索引，可由宿主关闭。详见[长期记忆](./13-memory.md)。 |
 
 > **非破坏性切换**：关闭任何功能开关**不会删除**用户已保存的生图模型、SKILL 规则、快捷短语或已选本地字体配置；重新开启后原配置立即恢复生效。
 

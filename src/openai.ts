@@ -129,7 +129,7 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
     const baseInstructions = builtIn?.instructions ?? resolvedBaseInstructions;
     const memoryToolNames = (builtIn?.tools || []).map(tool => tool.name).filter(name => name.startsWith('memory_'));
     // 记忆读取失败时不阻断对话；工具调用会各自报告存储错误
-    const memoryPrompt = config.builtIn?.memory && normalizeAiFeatures(config.builtIn.features).memory && memoryToolNames.length
+    const memoryPrompt = config.builtIn?.memory && config.builtIn.memory.injectPrompt !== false && normalizeAiFeatures(config.builtIn.features).memory && memoryToolNames.some(name => name === 'memory_search' || name === 'memory_get')
       ? await loadMemoryPrompt(config.builtIn.memory, memoryToolNames).catch(() => '') : '';
     const instructions = memoryPrompt ? (baseInstructions ? `${baseInstructions}\n\n${memoryPrompt}` : memoryPrompt) : baseInstructions;
     const newMessages: ResponseInputItem[] = (config.history?.length ? messages.slice(-1) : messages).map(message => {

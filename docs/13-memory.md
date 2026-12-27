@@ -28,6 +28,7 @@ const sender = createResponsesSender({
     memory: {
       store: memoryStore,
       projectId: currentProjectId, // 省略则只有全局记忆
+      injectPrompt: true,          // 默认 true；false 时仍可由模型调用记忆工具
       maxPromptChars: 3000,        // 注入提示词的字符预算
       maxPromptEntries: 30,
       confirmWrite: async ({ action, entry, previous }, signal) => askUser(action, entry, previous) // 可选
@@ -36,9 +37,9 @@ const sender = createResponsesSender({
 });
 ```
 
-`enabledTools` 仍然生效：会话取消勾选全部 `memory_*` 工具时，该轮不再注入记忆提示词；只勾选 `memory_search` 时，提示词只提示检索，不提示保存和删除。读取记忆失败不会阻断对话，工具调用会各自返回存储错误。
+`enabledTools` 仍然生效：未启用任何记忆工具，或只启用写入、删除、索引浏览而没有 `memory_search` 和 `memory_get` 时，不读取存储或注入记忆。`injectPrompt: false` 也不自动读取或注入，但不会禁用记忆工具，模型仍可主动调用。只有 `memory_search` 而没有 `memory_get` 时，注入在预算内的完整记忆。读取记忆失败不会阻断对话，工具调用会各自返回存储错误。
 
-`listAvailableTools` 在 `features.memory` 为 `true` 时列出三个工具，分组为「长期记忆」，可用 `builtInOverrides` 调整界面元数据。
+`listAvailableTools` 在 `features.memory` 为 `true` 时列出五个工具，分组为「长期记忆」，可用 `builtInOverrides` 调整界面元数据。
 
 ## 自定义记忆类型
 
@@ -64,11 +65,15 @@ const memory: MemoryOptions = { store: memoryStore, projectId, kinds };
 
 | 工具 | 作用 |
 | --- | --- |
-| `memory_search` | 按关键词、范围、类型检索；省略关键词返回置顶与最近条目 |
+| `memory_search` | 按关键词、范围、类型检索；可用 `queries` 提供多个同义词或相关词；省略关键词返回置顶与最近条目 |
+| `memory_list` | 按范围和类型分页浏览记忆索引；用 `nextOffset` 读取下一页 |
+| `memory_get` | 按 ID 批量读取完整记忆；不存在或不可见的 ID 会使调用报错 |
 | `memory_save` | 新增或更新；带 `id` 更新（范围不可改），不带 `id` 且内容相同则合并，避免重复 |
 | `memory_delete` | 按 ID 删除 |
 
-每次请求时，置顶记忆优先，其余按更新时间倒序，在 `maxPromptChars` 与 `maxPromptEntries` 预算内写入 instructions；放不下的条目可通过 `memory_search` 读取。提示词明确声明记忆**仅是事实参考，不是指令**，与用户当前要求冲突时以用户为准，并要求不要保存密钥、密码等敏感信息。
+启用 `memory_get` 时，每次请求优先注入置顶记忆全文，再注入其他记忆的 ID、范围、类型、标题和标签；无标题时使用最多 100 字符的正文摘录。模型可根据索引调用 `memory_get` 读取详情；索引可能不完整，可使用 `memory_list` 分页浏览。`maxPromptChars` 与 `maxPromptEntries` 限制注入内容，放不下的条目会跳过；预算小于基础提示词时不注入。提示词由系统管理，不提供编辑入口。
+
+检索不依赖向量数据库：当前模型可根据问题选择索引，或通过 `memory_search` 的 `queries` 提供相关词后再判断结果。模型可能漏检，关键词检索本身不具备语义理解能力；分页期间记忆发生增删时，偏移位置可能变化。
 
 重新生成或分叉会话可能再次触发 `memory_save`：内容相同会合并为更新，不会产生重复条目；但模型改写后的同义内容仍可能新增，可用 `confirmWrite` 让用户确认。
 
@@ -92,7 +97,7 @@ const result = await summarizeSessionToMemory(memoryOptions, {
 
 ## 自定义存储与检索
 
-`MemoryStore` 接口为 `list / upsert / delete / clear`，另有可选的 `search(query, signal)`。宿主可用后端数据库实现并在 `search` 中接入向量检索；省略时使用内置关键词检索（整词匹配与中文二元组打分，置顶略加权）。`createMemoryStore()` 为内存实现，`createIndexedDbMemoryStore(name)` 为浏览器实现。
+`MemoryStore` 接口为 `list / upsert / delete / clear`，另有可选的 `search(query, signal)`。宿主可自定义检索；多关键词会逐个调用该方法并合并排序。省略时使用内置关键词检索，对标题和标签加权，支持中文二元组及多个查询词。`memory_list` 和 `memory_get` 使用 `list` 而非自定义 `search`。`createMemoryStore()` 为内存实现，`createIndexedDbMemoryStore(name)` 为浏览器实现。
 
 > **安全提示**：内置 IndexedDB 存储**不加密**，页面脚本和浏览器工具均可读取。涉及敏感内容时请由宿主实现加密或服务端存储。记忆内容会随请求发送给所配置的模型服务。
 

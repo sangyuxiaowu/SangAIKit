@@ -42,7 +42,7 @@ export default function DemoIntegrationSettings({
     ...(features.imageGeneration && validImageModelCount > 1 ? ['list_image_models'] : []),
     ...(features.imageGeneration && validImageModelCount ? ['generate_image'] : []),
     ...(features.askQuestions ? ['ask_questions'] : []),
-    ...(features.memory ? ['memory_search', 'memory_save', 'memory_delete'] : [])
+    ...(features.memory ? ['memory_search', 'memory_list', 'memory_get', 'memory_save', 'memory_delete'] : [])
   ];
 
   const updateLimit = (key: LimitKey, value: string) => {
