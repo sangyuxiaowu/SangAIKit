@@ -80,6 +80,8 @@ export interface ChatEntry {
 export interface AssistantSession extends SessionSummary {
   entries: ChatEntry[];
   requests: RequestUsage[];
+  /** Whether the session title was explicitly supplied or renamed */
+  titleIsCustom?: boolean;
   responseItems?: unknown[];
   /** Optional session-specific raw system prompt supplied by the host */
   systemPrompt?: string;

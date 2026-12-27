@@ -50,6 +50,7 @@ function setup(
         onSave={onSave}
         onBack={onBack}
         english={false}
+        showAutoConversationTitle
         store={{ loadConfig: async () => config }}
         onKeyChanged={async () => {}}
         createEndpoint={createEndpoint}
@@ -74,6 +75,17 @@ function setup(
 
   return { container, onSave, onBack };
 }
+
+it('keeps automatic conversation titles disabled by default and saves the switch', async () => {
+  const view = setup([]);
+  const otherTab = [...view.container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent?.includes('其他设置'))!;
+  act(() => otherTab.click());
+  const toggle = view.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="自动生成会话标题"]')!;
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  act(() => toggle.click());
+  await act(async () => view.container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  expect(view.onSave.mock.calls[0][0]).toMatchObject({ autoConversationTitle: true });
+});
 
 it('renders legacy strings and QuickSnippet objects, deduplicates recommended snippets by label, and saves defaults cleanly', async () => {
   const view = setup(

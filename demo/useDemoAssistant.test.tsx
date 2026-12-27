@@ -373,9 +373,157 @@ it('interrupts a completed message and sends the queued input with its history',
     const output = [{ type: 'response.output_text.delta', delta: 'partial' }, { type: 'response.output_item.done', output_index: 0, item: message }];
     await act(async () => { stream!.enqueue(new TextEncoder().encode(output.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))); await running!; });
     expect(requests).toHaveLength(2);
+    expect(requests[0].title).toBeUndefined();
     expect((requests[1].input as Array<{ role?: string }>).map(item => item.role)).toEqual(['user', 'assistant', 'user']);
     expect(assistant!.entries.map(entry => entry.content)).toEqual(['first', 'partial', 'queued', 'next']);
     expect(assistant!.sessions[0].requests[0].status).toBe('aborted');
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('uses a DeepSeek title on the first turn and persists the fallback if none is returned', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_target: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    const response = { status: 'completed', ...(requests.length === 1 ? { title: '北京天气' } : {}),
+      output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] };
+    return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  }));
+  const endpoint = createEndpoint('deepseek');
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '', autoConversationTitle: true };
+  let assistant: ReturnType<typeof useDemoAssistant>;
+  function Harness() { assistant = useDemoAssistant(config); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await assistant!.send('北京明天天气如何'); });
+    expect(requests[0].title).toEqual({ enabled: true });
+    expect(assistant!.sessions[0].title).toBe('北京天气');
+    await act(async () => { await assistant!.send('后天呢'); });
+    expect(requests[1].title).toBeUndefined();
+    expect(assistant!.sessions[0].title).toBe('北京天气');
+    await act(async () => { await assistant!.newSession(); await assistant!.send('没有返回标题'); });
+    expect(requests[2].title).toEqual({ enabled: true });
+    expect(assistant!.sessions.find(session => session.id === assistant!.activeSessionId)?.title).toBe('没有返回标题');
+    await act(async () => { await assistant!.flush?.(); });
+    expect(JSON.parse(localStorage.getItem('sang-ai-kit-demo-snapshot-v2')!).sessions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: '北京天气' }), expect.objectContaining({ title: '没有返回标题' })
+    ]));
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('keeps auto titles disabled by default even for DeepSeek', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const requests: Record<string, unknown>[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_target: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return new Response('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","title":"Ignored","output":[{"type":"message","content":[{"type":"output_text","text":"Done"}]}]}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  }));
+  const endpoint = createEndpoint('deepseek');
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '' };
+  let assistant: ReturnType<typeof useDemoAssistant>;
+  function Harness() { assistant = useDemoAssistant(config); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await assistant!.send('Original'); });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].title).toBeUndefined();
+    expect(assistant!.sessions[0].title).toBe('Original');
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('generates generic titles without blocking subsequent messages or overwriting manual renames', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const requests: Record<string, unknown>[] = [];
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const backgroundStarted = new Promise<void>(resolve => { started = resolve; });
+  vi.stubGlobal('fetch', vi.fn(async (_target: unknown, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    requests.push(body);
+    if (!body.stream) {
+      started();
+      await gate;
+      return new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Generated' }] }] }), { headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}]}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  }));
+  const endpoint = createEndpoint('openai');
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '', autoConversationTitle: true };
+  let assistant: ReturnType<typeof useDemoAssistant>;
+  function Harness() { assistant = useDemoAssistant(config, undefined, undefined, undefined, { language: 'en' }); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await assistant!.send('Question'); await backgroundStarted; });
+    expect(assistant!.busy).toBe(false);
+    expect(assistant!.sessions[0].title).toBe('Question');
+    await act(async () => { await assistant!.send('Next'); await assistant!.renameSession(assistant!.activeSessionId!, 'Manual'); });
+    expect(requests).toHaveLength(3);
+    expect(requests.filter(request => request.stream === false)).toHaveLength(1);
+    expect(requests[1]).toMatchObject({ reasoning: { effort: 'none' }, store: false });
+    expect(JSON.stringify(requests[1].input)).toContain('Use English.');
+    await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(assistant!.sessions[0].title).toBe('Manual');
+    expect(assistant!.sessions[0].requests).toHaveLength(2);
+    expect(assistant!.entries.map(entry => entry.content)).toEqual(['Question', 'Done', 'Next', 'Done']);
+  } finally { release(); await act(async () => root.unmount()); }
+});
+
+it('persists a generic title after the chat has completed', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', vi.fn(async (_target: unknown, init: RequestInit) => {
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    if (!body.stream) return new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '简短标题' }] }] }), { headers: { 'Content-Type': 'application/json' } });
+    return new Response('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done"}]}]}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  }));
+  const endpoint = createEndpoint('openai');
+  const config: AiConfig = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: '', autoConversationTitle: true };
+  let assistant: ReturnType<typeof useDemoAssistant>;
+  function Harness() { assistant = useDemoAssistant(config); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await assistant!.send('Original'); await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(assistant!.sessions[0].title).toBe('简短标题');
+    await act(async () => { await assistant!.flush?.(); });
+    const saved = JSON.parse(localStorage.getItem('sang-ai-kit-demo-snapshot-v2')!) as { sessions: { title: string; entries: unknown[]; requests: unknown[] }[] };
+    expect(saved.sessions[0].title).toBe('简短标题');
+    expect(saved.sessions[0].entries).toHaveLength(2);
+    expect(saved.sessions[0].requests).toHaveLength(1);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('does not replace explicit or manually renamed session titles', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const storage: AssistantStorage = { load: async () => null, save: async () => {} };
+  const flags: boolean[] = [];
+  let release: () => void;
+  const runner: AssistantRunner = async (_entries, events) => {
+    flags.push(events.generateTitle);
+    if (events.generateTitle) await new Promise<void>(resolve => { release = resolve; });
+    events.onTitle('Generated');
+    events.onText('Done');
+  };
+  let assistant: ReturnType<typeof useAssistant>;
+  function Harness() { assistant = useAssistant(runner, storage); return null; }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => { root.render(<Harness />); });
+    await act(async () => { await assistant!.newSession({ title: 'Custom' }); await assistant!.send('Question'); });
+    expect(flags).toEqual([false]);
+    expect(assistant!.sessions.find(session => session.id === assistant!.activeSessionId)?.title).toBe('Custom');
+    await act(async () => { await assistant!.newSession({ title: '新对话' }); await assistant!.send('Question'); });
+    expect(flags).toEqual([false, false]);
+    expect(assistant!.sessions.find(session => session.id === assistant!.activeSessionId)?.title).toBe('新对话');
+    await act(async () => { await assistant!.newSession(); });
+    let running: Promise<void>;
+    await act(async () => { running = assistant!.send('Question'); });
+    await act(async () => { await assistant!.renameSession(assistant!.activeSessionId!, 'Renamed'); release!(); await running!; });
+    expect(flags).toEqual([false, false, true]);
+    expect(assistant!.sessions.find(session => session.id === assistant!.activeSessionId)?.title).toBe('Renamed');
   } finally { await act(async () => root.unmount()); }
 });
 

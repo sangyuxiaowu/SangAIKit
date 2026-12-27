@@ -305,7 +305,7 @@ function Demo() {
     features,
     (request: ResponsesRequestSnapshot) => setLastRequest(redactRequestSnapshot(request)),
     harness.simulation,
-    { hostTools, placeholders: placeholderConfig, memory: memoryOptions }
+    { hostTools, placeholders: placeholderConfig, memory: memoryOptions, language: harness.language }
   );
 
   const reloadConfig = async () => {
@@ -907,6 +907,7 @@ function Demo() {
           onSave={configure}
           onBack={close}
           english={harness.language === 'en'}
+          showAutoConversationTitle
           theme={theme}
           store={harness.enableEncryptionSlot ? configStore : { loadConfig: configStore.loadConfig }}
           onKeyChanged={reloadConfig}

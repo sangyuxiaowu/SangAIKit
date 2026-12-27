@@ -62,6 +62,15 @@ export interface ResponsesConfig {
   loadImage?: (imageId: string) => Promise<Blob | null>;
   onUsage?: (request: RequestUsage) => void;
   shouldYield?: () => boolean;
+  /** Request a provider-generated title on the first API request of this turn */
+  generateTitle?: boolean;
+  /** Use a separate background request instead of the provider's native title extension */
+  titleStrategy?: 'native' | 'followup';
+  titleLanguage?: 'zh' | 'en';
+  /** Set only when the selected model supports disabling reasoning */
+  titleReasoningEffort?: 'none';
+  onTitle?: (title: string) => void;
+  onTitleError?: (error: unknown) => void;
 }
 
 function isLocalImage(value: unknown): value is string {
@@ -139,11 +148,18 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
       return { role: 'user', content: [{ type: 'input_text', text }, ...message.images.map(image => ({ type: 'input_image' as const, image_url: image, detail: 'auto' as const }))] };
     });
     const input: ResponseInputItem[] = [...sanitizeResponseItems((config.history || []) as ResponseInputItem[]), ...newMessages];
+    let firstRequest = true;
+    let interrupted = false;
+    let limited = false;
+    let awaitingToolContinuation = false;
+    const requestTools = tools.map(tool => ({ type: 'function' as const, name: tool.name, description: tool.description, parameters: tool.parameters, strict: false }));
     await runToolLoop<ResponseInputItem, Extract<Response['output'][number], { type: 'function_call' }>>({
-      input, signal, maxRounds, onText, onHistory: config.onHistory, onLimit: () => { config.onLimit?.(); onText(limitMessage); }, shouldYield: config.shouldYield,
+      input, signal, maxRounds, onText, onHistory: config.onHistory, onLimit: () => { limited = true; config.onLimit?.(); onText(limitMessage); }, shouldYield: config.shouldYield,
       cancelledMessage: '操作已取消。', limitMessage,
       assistantMessage: content => ({ role: 'assistant', content }),
       request: async history => {
+        const requestTitle = firstRequest && config.generateTitle === true && config.titleStrategy !== 'followup';
+        firstRequest = false;
         const createdAt = Date.now();
         const request = { id: generateId(), endpoint: url.toString().replace(/\/$/, ''), model: config.model, createdAt, inputEstimate: estimateResponseInput(history, instructions || '') };
         let reported = false;
@@ -155,15 +171,15 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
         try {
           const requestBody = {
             model: config.model, instructions, input: await prepareResponseInput(history, config.supportsVision !== false, loadImage), stream: true as const, store: false,
-            ...(tools.length ? { tools: tools.map(tool => ({ type: 'function' as const, name: tool.name, description: tool.description, parameters: tool.parameters, strict: false })) } : {}),
+            ...(tools.length ? { tools: requestTools } : {}),
             ...(url.hostname === 'api.openai.com' ? { include: ['reasoning.encrypted_content' as const] } : {}),
             ...reasoningRequestParams(config.model, config.reasoningEffort),
-            ...(config.maxOutputTokens ? { max_output_tokens: config.maxOutputTokens } : {})
+            ...(config.maxOutputTokens ? { max_output_tokens: config.maxOutputTokens } : {}),
+            ...(requestTitle ? { title: { enabled: true } } : {})
           };
           config.onRequest?.({ endpoint: `${url.toString().replace(/\/$/, '')}/responses`, body: requestBody });
           const stream = await client.responses.create(requestBody, { signal: requestController.signal });
           let streamedText = '';
-          let interrupted = false;
           const response = await readResponse(stream, chunk => { streamedText += chunk; onText(chunk); }, requestController.signal, config.onReasoning, items => {
             if (!config.shouldYield?.()) return undefined;
             interrupted = true;
@@ -175,9 +191,12 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
           reported = true;
           if (response.status === 'incomplete') throw new Error(`回复未完成：${response.incomplete_details?.reason || '未知原因'}`);
           if (response.status === 'failed' || response.error) throw new Error(response.error?.message || '模型请求失败。');
+          const title = (response as Response & { title?: unknown }).title;
+          if (requestTitle && typeof title === 'string' && title.trim()) config.onTitle?.(title.trim());
           const content = response.output.flatMap(item => item.type === 'message' ? item.content : [])
             .map(part => part.type === 'output_text' ? part.text : part.type === 'refusal' ? part.refusal : '').join('') || streamedText;
           const calls = response.output.filter(item => item.type === 'function_call');
+          awaitingToolContinuation = calls.length > 0;
           const output = response.output.filter(item => item.type === 'message' || item.type === 'reasoning' || item.type === 'function_call');
           return { content, streamedText, calls, output, unsupportedOutput: output.length !== response.output.length };
         } finally {
@@ -215,5 +234,39 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
         return { output: { type: 'function_call_output', call_id: call.call_id, output }, cancelled: false };
       }
     });
+    if (config.generateTitle && config.titleStrategy === 'followup' && !interrupted && !limited && !awaitingToolContinuation && !signal.aborted) {
+      const history = structuredClone(input);
+      const titlePrompt = `Based on the chat history, give this conversation a name.Keep it short - 10 characters max, no quotes.Use ${config.titleLanguage === 'en' ? 'English' : 'Chinese'}.Just provide the name, nothing else.`;
+      const generateTitle = async () => {
+        const controller = new AbortController();
+        const abortTitle = () => controller.abort(signal.reason);
+        signal.addEventListener('abort', abortTitle, { once: true });
+        if (signal.aborted) abortTitle();
+        const timeout = setTimeout(() => controller.abort(new Error('Title request timed out.')), timeoutMs);
+        try {
+          const response = await client.responses.create({
+            model: config.model, instructions, input: await prepareResponseInput([...history, { role: 'user', content: titlePrompt }], config.supportsVision !== false, loadImage),
+            stream: false, store: false,
+            ...(requestTools.length ? { tools: requestTools, tool_choice: 'none' as const } : {}),
+            ...reasoningRequestParams(config.model, config.titleReasoningEffort)
+          }, { signal: controller.signal });
+          if (response.status === 'failed' || response.error) throw new Error(response.error?.message || 'Title request failed.');
+          if (response.status === 'incomplete') throw new Error('Title request was incomplete.');
+          const text = response.output.flatMap(item => item.type === 'message' ? item.content : [])
+            .map(part => part.type === 'output_text' ? part.text : '').join('').trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').trim();
+          const title = Array.from(text).slice(0, 10).join('');
+          if (title && !controller.signal.aborted) config.onTitle?.(title);
+        } finally {
+          clearTimeout(timeout);
+          signal.removeEventListener('abort', abortTitle);
+        }
+      };
+      void generateTitle().catch(error => {
+        if (!signal.aborted) {
+          if (config.onTitleError) config.onTitleError(error);
+          else console.error('Automatic conversation title request failed.', error);
+        }
+      });
+    }
   };
 }

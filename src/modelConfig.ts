@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS = {
   quickSnippets: [] as string[],
   maxToolRounds: 24,
   maxImageFailures: 3,
+  autoConversationTitle: false,
   askQuestionTimeoutSeconds: 0
 };
 
@@ -105,6 +106,7 @@ export function normalizeConfig(config: AiConfig): AiConfig {
   for (const limit of [config.maxToolRounds, config.maxImageFailures, config.askQuestionTimeoutSeconds]) {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new Error('Turn limits must be non-negative safe integers.');
   }
+  if (config.autoConversationTitle !== undefined && typeof config.autoConversationTitle !== 'boolean') throw new Error('Invalid automatic conversation title setting.');
   for (const imageModel of config.imageModels || []) validateImageModel(imageModel, config);
   return { ...structuredClone(config), ...(config.skills !== undefined ? { skills: normalizeSkills(config.skills) } : {}),
     ...(config.localFonts !== undefined ? { localFonts: normalizeLocalFonts(config.localFonts) } : {}) };

@@ -41,6 +41,9 @@ export type AssistantRunner = (messages: ChatEntry[], events: {
   signal: AbortSignal;
   session: AssistantSession;
   history: unknown[];
+  /** True only for the first turn of a session without an explicit title */
+  generateTitle: boolean;
+  onTitle: (title: string) => void;
   onHistory: (items: unknown[]) => void;
   onText: (text: string) => void;
   onReasoning: (text: string, itemId?: string) => void;
@@ -59,6 +62,7 @@ const createSession = (options?: StartSessionOptions): AssistantSession => ({
   updatedAt: Date.now(),
   entries: [],
   requests: [],
+  titleIsCustom: Boolean(options?.title?.trim()),
   ...(options?.systemPrompt !== undefined ? { systemPrompt: options.systemPrompt } : {}),
   ...(options?.showSystemPrompt !== undefined ? { showSystemPrompt: options.showSystemPrompt } : {}),
   ...(options?.enabledTools !== undefined ? { enabledTools: [...new Set(options.enabledTools.map(name => name.trim()).filter(Boolean))] } : {})
@@ -283,7 +287,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       const galleryEntry = previousResponse && (previousResponse.images?.length || previousResponse.tools?.some(tool => tool.image))
         ? { content: '', images: previousResponse.images, tools: previousResponse.tools?.filter(tool => tool.image) }
         : undefined;
-      const next = { ...current.current, sessions: current.current.sessions.map(session => session.id === id ? { ...session, ...systemPromptPatch, title: previous.length || (session.title && session.title !== '新对话') ? session.title : prompt.slice(0, 30), updatedAt: Date.now(), entries: [...previous.map(entry => entry.continuable ? { ...entry, continuable: false } : entry), user, response], responseItems: historyBefore,
+      const next = { ...current.current, sessions: current.current.sessions.map(session => session.id === id ? { ...session, ...systemPromptPatch, title: previous.length || session.titleIsCustom || (session.title && session.title !== '新对话') ? session.title : prompt.slice(0, 30), updatedAt: Date.now(), entries: [...previous.map(entry => entry.continuable ? { ...entry, continuable: false } : entry), user, response], responseItems: historyBefore,
         ...(galleryEntry ? { galleryEntries: [...(session.galleryEntries || []), galleryEntry] } : {}) } : session) };
       if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
       current.current = next;
@@ -299,10 +303,20 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
       published = true;
       redo.current = { sessionId: id, entryId: response.id, previousHistory: historyBefore };
       const activeSession = current.current.sessions.find(item => item.id === id)!;
+      const generateTitle = Boolean(sessionBeforeRun && !sessionBeforeRun.entries.length && !sessionBeforeRun.titleIsCustom
+        && (sessionBeforeRun.titleIsCustom === false || sessionBeforeRun.title === '新对话' || sessionBeforeRun.title === prompt.trim().slice(0, 30)));
+      const fallbackTitle = activeSession.title;
       await runnerRef.current([...previous, user], {
         signal: abort.signal,
         session: activeSession,
         history: historyBefore,
+        generateTitle,
+        onTitle: title => {
+          const trimmed = title.trim();
+          if (generateTitle && trimmed && active() && !abort.signal.aborted) modifySession(id, session =>
+            !session.titleIsCustom && session.title === fallbackTitle && session.entries.some(entry => entry.id === response.id)
+              ? { ...session, title: trimmed, updatedAt: Date.now() } : session);
+        },
         shouldYield: () => queue.current.some(item => item.sessionId === id),
         onHistory: items => { if (active() && !abort.signal.aborted) modifySession(id, session => ({ ...session, responseItems: items,
           entries: session.entries.map(entry => entry.id === response.id ? { ...entry, responseItemCount: items.length,
@@ -619,7 +633,7 @@ export function useAssistant(runner: AssistantRunner, storage: AssistantStorage,
     startSession,
     setSessionTools,
     selectSession: async id => { if (!regeneration.current && !request.current && !savingRef.current && current.current.sessions.some(item => item.id === id)) { redo.current = null; update({ ...current.current, activeSessionId: id }, true); setExecutionError(null); } },
-    renameSession: async (id, title) => { if (!regeneration.current) modifySession(id, item => ({ ...item, title, updatedAt: Date.now() }), true); },
+    renameSession: async (id, title) => { if (!regeneration.current) modifySession(id, item => ({ ...item, title, titleIsCustom: true, updatedAt: Date.now() }), true); },
     deleteSession: async id => {
       if (regeneration.current || request.current || savingRef.current) return;
       const targetGeneration = generation.current;

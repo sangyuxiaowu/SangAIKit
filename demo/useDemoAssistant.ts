@@ -39,6 +39,7 @@ export interface DemoAssistantOptions {
   hostTools?: readonly RegisteredTool[];
   placeholders?: PlaceholderConfig;
   memory?: MemoryOptions;
+  language?: 'zh' | 'en';
 }
 
 const DEFAULT_DEMO_HOST_TOOLS: readonly ResponsesTool[] = [
@@ -379,6 +380,11 @@ export function useDemoAssistant(
         onRequest,
         maxOutputTokens: model.maxTokens, onReasoning: events.onReasoning, onUsage: events.onUsage,
         history: events.history, onHistory: events.onHistory, onLimit: events.onLimit, shouldYield: events.shouldYield,
+        generateTitle: config.autoConversationTitle === true && events.generateTitle,
+        titleStrategy: model.modelId.toLowerCase().startsWith('deepseek') ? 'native' : 'followup',
+        titleLanguage: options?.language,
+        ...(model.thinkingAvailable && (model.modelId.toLowerCase().startsWith('agnes') || model.supportedReasoningEfforts.includes('none')) ? { titleReasoningEffort: 'none' as const } : {}),
+        onTitle: events.onTitle,
         supportsVision: model.supportsVision, loadImage: events.loadImage,
         onTool: tool => { if (tool.name === 'generate_image' && tool.status === 'running') generatedImage = undefined; events.onTool(tool.name === 'generate_image' && tool.status === 'success' && generatedImage ? { ...tool, image: generatedImage } : tool); },
         tools: hostTools,

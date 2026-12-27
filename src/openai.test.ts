@@ -24,6 +24,128 @@ test('sends message history and streams text without storing the response', asyn
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('requests and reports a title only on the first API request of a tool turn', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: Record<string, unknown>[] = [];
+  const titles: string[] = [];
+  globalThis.fetch = (async (_url, init) => {
+    requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    const output = requests.length === 1
+      ? [{ type: 'function_call', call_id: 'call', name: 'lookup', arguments: '{}' }]
+      : [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }];
+    const response = { status: 'completed', output, title: requests.length === 1 ? '  会话标题  ' : 'Ignored' };
+    return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  }) as typeof fetch;
+  try {
+    await createResponsesSender({
+      baseURL: 'https://example.com/v1', model: 'deepseek-flash', generateTitle: true, onTitle: title => titles.push(title),
+      tools: [{ name: 'lookup', description: 'Lookup', parameters: { type: 'object' }, execute: async () => 'ok' }]
+    })([{ role: 'user', content: 'Question' }], new AbortController().signal, () => {});
+    expect(requests[0].title).toEqual({ enabled: true });
+    expect(requests[1].title).toBeUndefined();
+    expect(titles).toEqual(['会话标题']);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('ignores missing and unrequested response titles', async () => {
+  const originalFetch = globalThis.fetch;
+  const titles: string[] = [];
+  let title: unknown;
+  let body: Record<string, unknown> = {};
+  globalThis.fetch = (async (_url, init) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    const response = { status: 'completed', title, output: [{ type: 'message', content: [{ type: 'output_text', text: 'Done' }] }] };
+    return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  }) as typeof fetch;
+  try {
+    const onTitle = (value: string) => titles.push(value);
+    await createResponsesSender({ baseURL: 'https://example.com', model: 'deepseek-flash', generateTitle: true, onTitle })([], new AbortController().signal, () => {});
+    expect(body.title).toEqual({ enabled: true });
+    title = 'Unexpected';
+    await createResponsesSender({ baseURL: 'https://example.com', model: 'other', onTitle })([], new AbortController().signal, () => {});
+    expect(body.title).toBeUndefined();
+    expect(titles).toEqual([]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('generates a title in the background using the completed history without recording the request', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: Record<string, unknown>[] = [];
+  const histories: unknown[][] = [];
+  const usage: unknown[] = [];
+  const observed: unknown[] = [];
+  let release!: () => void;
+  let markStarted!: () => void;
+  let resolveTitle!: (title: string) => void;
+  const titleReceived = new Promise<string>(resolve => { resolveTitle = resolve; });
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  globalThis.fetch = (async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    requests.push(body);
+    if (body.stream) {
+      const response = { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Answer' }] }] };
+      return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    markStarted();
+    await gate;
+    return new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '"A very long title"' }] }] }), { headers: { 'Content-Type': 'application/json' } });
+  }) as typeof fetch;
+  try {
+    await createResponsesSender({
+      baseURL: 'https://example.com/v1', model: 'model', instructions: 'System', generateTitle: true,
+      titleStrategy: 'followup', titleLanguage: 'en', titleReasoningEffort: 'none', onTitle: resolveTitle,
+      onHistory: items => histories.push(items), onUsage: item => usage.push(item), onRequest: item => observed.push(item),
+      tools: [{ name: 'lookup', description: 'Lookup', parameters: { type: 'object' }, execute: async () => 'ok' }]
+    })([{ role: 'user', content: 'Question' }], new AbortController().signal, () => {});
+    await started;
+    expect(requests).toHaveLength(2);
+    expect(requests[0].title).toBeUndefined();
+    expect(requests[1]).toMatchObject({ stream: false, store: false, instructions: 'System', reasoning: { effort: 'none' }, tool_choice: 'none' });
+    const input = requests[1].input as { role?: string; content?: unknown }[];
+    expect(input.slice(0, -1)).toEqual(histories[0]);
+    expect(input.at(-1)?.content).toContain('Use English.');
+    expect(usage).toHaveLength(1);
+    expect(observed).toHaveLength(1);
+    release();
+    expect(await titleReceived).toBe('A very lon');
+    expect(histories).toHaveLength(1);
+  } finally { release(); globalThis.fetch = originalFetch; }
+});
+
+test('reports background title request failures without failing the chat', async () => {
+  const originalFetch = globalThis.fetch;
+  let resolveError!: (error: unknown) => void;
+  const reported = new Promise<unknown>(resolve => { resolveError = resolve; });
+  globalThis.fetch = (async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (!body.stream) return new Response(JSON.stringify({ error: { message: 'Title unavailable' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    return new Response('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Done"}]}]}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  }) as typeof fetch;
+  try {
+    await createResponsesSender({ baseURL: 'https://example.com', model: 'model', generateTitle: true, titleStrategy: 'followup', onTitleError: resolveError })([{ role: 'user', content: 'Hi' }], new AbortController().signal, () => {});
+    expect(String(await reported)).toContain('Title unavailable');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('does not request a background title when a queued message interrupts a tool turn', async () => {
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = Object.assign(async () => {
+    requests++;
+    const response = { status: 'completed', output: [{ type: 'function_call', call_id: 'call', name: 'lookup', arguments: '{}' }] };
+    return new Response(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response })}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } });
+  }, { preconnect: originalFetch.preconnect }) as typeof fetch;
+  try {
+    await createResponsesSender({
+      baseURL: 'https://example.com', model: 'model', generateTitle: true, titleStrategy: 'followup', shouldYield: () => true,
+      tools: [{ name: 'lookup', description: 'Lookup', parameters: { type: 'object' }, execute: async () => 'ok' }]
+    })([{ role: 'user', content: 'Hi' }], new AbortController().signal, () => {});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests).toBe(1);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('uses Agnes thinking parameters only when thinking is disabled', async () => {
   const originalFetch = globalThis.fetch;
   let requestBody: Record<string, unknown> = {};

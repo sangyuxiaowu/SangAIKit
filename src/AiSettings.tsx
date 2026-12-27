@@ -125,7 +125,7 @@ const ToggleSwitch: React.FC<{
 
 export default function AiSettings({ config, features: featureSettings, onSave, onBack, english, theme = 'dark', store, onKeyChanged, initialSecurity,
   createEndpoint, createModel, normalizeConfig, resolveSelection, defaults,
-  renderImageModels, renderBackgroundRemoval, renderFonts, renderSkills, renderMemory, renderEncryption, showTurnLimits = true, supportsVision = true, recommendedSnippets = [], builtInSkills, notice }: SettingsProps) {
+  renderImageModels, renderBackgroundRemoval, renderFonts, renderSkills, renderMemory, renderEncryption, showTurnLimits = true, showAutoConversationTitle = false, supportsVision = true, recommendedSnippets = [], builtInSkills, notice }: SettingsProps) {
   const { systemPrompt: SYSTEM_PROMPT, imageToolPrompt: DEFAULT_IMAGE_TOOL_PROMPT, quickSnippets: DEFAULT_QUICK_SNIPPETS,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES,
     askQuestionTimeoutSeconds: DEFAULT_ASK_QUESTION_TIMEOUT = 0 } = defaults;
@@ -347,9 +347,9 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
       label: label('其他设置', 'Other Settings'),
       icon: Sliders,
       alert: keyStatus === 'missing' || keyStatus === 'locked',
-      tooltip: label('密钥加密存储与轮次限制', 'Encryption storage and turn limits')
+      tooltip: label('会话标题、密钥与轮次限制', 'Conversation titles, encryption and turn limits')
     }
-  ].filter(item => item.id !== 'images' || (renderImageModels && features.imageGeneration)).filter(item => item.id !== 'removal' || features.backgroundRemoval).filter(item => item.id !== 'skills' || (renderSkills && features.skills)).filter(item => item.id !== 'memory' || (renderMemory && features.memory)).filter(item => item.id !== 'snippets' || features.quickSnippets).filter(item => item.id !== 'other' || showTurnLimits || (renderFonts && features.fontManagement) || store.encryption), [draft.endpoints, draft.imageModels, draft.skills?.length, snippets.length, keyStatus, english, renderImageModels, renderSkills, renderMemory, renderFonts, features.memory, features.imageGeneration, features.backgroundRemoval, features.skills, features.quickSnippets, features.fontManagement, features.onlineFonts, showTurnLimits, store.encryption]);
+  ].filter(item => item.id !== 'images' || (renderImageModels && features.imageGeneration)).filter(item => item.id !== 'removal' || features.backgroundRemoval).filter(item => item.id !== 'skills' || (renderSkills && features.skills)).filter(item => item.id !== 'memory' || (renderMemory && features.memory)).filter(item => item.id !== 'snippets' || features.quickSnippets).filter(item => item.id !== 'other' || showAutoConversationTitle || showTurnLimits || (renderFonts && features.fontManagement) || store.encryption), [draft.endpoints, draft.imageModels, draft.skills?.length, snippets.length, keyStatus, english, renderImageModels, renderSkills, renderMemory, renderFonts, features.memory, features.imageGeneration, features.backgroundRemoval, features.skills, features.quickSnippets, features.fontManagement, features.onlineFonts, showAutoConversationTitle, showTurnLimits, store.encryption]);
 
   useEffect(() => {
     if (!tabList.some(item => item.id === tab)) setTab('models');
@@ -628,6 +628,16 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
                   await onKeyChanged();
                 }
               }, english)}
+            {tab === 'other' && showAutoConversationTitle && (
+              <section className="p-5 rounded-2xl border border-slate-800/80 bg-slate-900/40 backdrop-blur-sm space-y-3">
+                <ToggleSwitch checked={draft.autoConversationTitle === true}
+                  onChange={checked => setDraft(prev => ({ ...prev, autoConversationTitle: checked }))}
+                  label={label('自动生成会话标题', 'Automatically generate conversation titles')} />
+                <p className="text-xs text-slate-400">
+                  {label('首轮对话后生成标题。部分模型会额外请求并产生费用；对话内容会再次发送。', 'Generate a title after the first turn. Some models require an extra request and incur costs; conversation content is sent again.')}
+                </p>
+              </section>
+            )}
             {tab === 'other' && showTurnLimits && (
               <section className="p-5 rounded-2xl border border-slate-800/80 bg-slate-900/40 backdrop-blur-sm space-y-4">
                 <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-800/80">

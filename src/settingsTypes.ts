@@ -22,6 +22,8 @@ export interface AiConfig {
   activeSelection: { endpointId: string; modelId: string }; systemPrompt: string; imageToolPrompt?: string;
   skills?: AiSkillConfig[]; localFonts?: LocalFontSelection[]; quickSnippets?: (string | QuickSnippet)[];
   maxToolRounds?: number; maxImageFailures?: number;
+  /** Generate a session title from the first turn; disabled when omitted */
+  autoConversationTitle?: boolean;
   /** Timeout in seconds for ask_questions when the user has not interacted; 0 or omitted means wait indefinitely */
   askQuestionTimeoutSeconds?: number;
 }
@@ -43,6 +45,8 @@ export interface SettingsProps {
   onKeyChanged: () => Promise<void>;
   initialSecurity?: boolean;
   showTurnLimits?: boolean;
+  /** Show the automatic title switch when the host implements this capability */
+  showAutoConversationTitle?: boolean;
   supportsVision?: boolean;
   recommendedSnippets?: (string | QuickSnippet)[];
   /** 宿主应用内置的只读技能，透传给 renderSkills 展示 */

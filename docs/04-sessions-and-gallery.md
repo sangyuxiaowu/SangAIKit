@@ -12,6 +12,11 @@
 2. **可选图片仓库 (`ImageStore`)**：宿主可将 `createIndexedDbImageStore(dbName)` 的结果作为 `storage.images`，独立存储上传附件与 AI 生成图片的 `Blob`，消息内仅保留轻量级元数据 `{ id, name, type, size }`。也可实现自己的图片仓库。
 3. **活动顺序保证 (`activity`)**：在同一轮回复中，模型可能交替产生多段「思考推理 (`reasoning`)」、「工具调用 (`tool`)」与「文本输出 (`text`)」。`useAssistant` 严格按照流式事件与 `responseItems` 的先后顺序记录 `entry.activity`，重开会话时完整还原穿插时间线。
 
+「其他设置」中的 `autoConversationTitle` 默认关闭。启用后，演示适配器对 DeepSeek 使用原生标题：仅在首轮首次 API 请求发送 `title: { enabled: true }`，并读取 Responses 结束事件中的标题；服务可能在回答后等待最多 5 秒。其他模型在首轮完成后异步发送独立请求，复用该轮上下文并要求生成最多 10 个字符的标题；请求不写入会话历史或用量记录，不阻塞后续对话，但会重新发送上下文并可能产生费用，供应商不保证命中提示词缓存。模型支持关闭思考时会关闭思考，不支持时无法保证关闭。失败、无标题、停止或流提前交接时保留首条消息截取的标题；宿主指定或手动修改的标题不会被覆盖。
+
+自定义 runner 可按配置将 `events.generateTitle` 和 `events.onTitle` 传给 `createResponsesSender`，通过 `titleStrategy: 'native' | 'followup'` 选择原生或独立请求，通过 `titleLanguage` 指定语言，通过 `titleReasoningEffort: 'none'` 在模型支持时关闭独立请求的思考。独立请求错误由 `onTitleError` 报告，未提供时记录到控制台；它不会进入 `onRequest`、`onHistory` 或 `onUsage`。
+宿主接入该能力后，需向 `AiSettings` 传入 `showAutoConversationTitle` 才会显示开关；开关值由宿主保存并决定是否启用标题生成。
+
 切换存储由宿主负责：先停止生成并等待 `busy` 和 `saving` 变为 `false`，再调用 `flush()` 等待待保存的会话写入，成功后销毁并重新初始化组件；保存失败应由宿主处理。未发送的队列仅保存在当前控制器内存中，不会跨组件实例保留。
 
 宿主可通过 `interruptionMessage` 自定义中断提示。`runner` 在达到轮次限制时可调用 `events.onLimit()`，标记回复可继续；使用 `createResponsesSender` 时可将其作为 `onLimit` 传入。下一轮开始时清除旧标记。重做的宿主回调正在执行时，停止会等待回调结束并阻止后续模型请求，但不能自动撤销回调已产生的外部副作用。
