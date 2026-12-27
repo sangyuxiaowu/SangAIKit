@@ -2,6 +2,8 @@
 
 本演示应用旨在全方位展示 `SangAIKit` 的每一项配置参数、插槽扩展能力与交互细节。你可以通过左侧导航栏在 **「工作区（能力演示台）」** 与 **「帮助文档（Docs 章节阅读器）」** 之间随时切换。
 
+演示可部署到 [GitHub Pages](https://sangyuxiaowu.github.io/SangAIKit/)。仓库的 Pages Source 使用 GitHub Actions；推送到 `main` 后自动构建部署，也可手动运行 `Deploy demo to GitHub Pages` 工作流。
+
 ---
 
 ## 一、主题色彩与深浅模式体验
