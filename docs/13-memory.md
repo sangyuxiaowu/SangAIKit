@@ -62,6 +62,20 @@ const sender = createResponsesSender({
 
 > **安全提示**：内置 IndexedDB 存储**不加密**，页面脚本和浏览器工具均可读取。涉及敏感内容时请由宿主实现加密或服务端存储。记忆内容会随请求发送给所配置的模型服务。
 
+## 配置中心「记忆」页
+
+`MemorySettings` 提供列表、搜索、范围筛选、新建、编辑、置顶、删除、导入导出和清空（需二次确认）。通过 `AiSettings` 的 `renderMemory` 插槽挂载，仅在 `features.memory` 为 `true` 且提供该插槽时显示标签页；页面直接读写 `MemoryStore`，**不随配置中心的保存按钮提交**。
+
+```tsx
+<AiSettings
+  features={{ ...features, memory: true }}
+  renderMemory={english => <MemorySettings store={memoryStore} projectId={novelId} projectLabel={novelTitle} english={english} />}
+  /* 其他属性 */
+/>
+```
+
+页面只管理全局记忆和当前项目记忆，不会展示或清空其他项目的记忆；未提供 `projectId` 时只管理全局记忆。导入的项目记忆会归入当前项目。演示工作台的「接入配置」可开启该功能（演示使用固定项目 `demo-novel`）；内置的本地模拟回复不会调用记忆工具，需配置真实模型验证模型侧读写。
+
 ## 导入导出
 
 `exportMemories(entries)` 生成带版本号的 JSON，`parseMemoryImport(text)` 解析并校验；任一条目无效时整体失败，不做部分导入。

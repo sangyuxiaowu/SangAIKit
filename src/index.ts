@@ -11,6 +11,8 @@ export { default as ModelControls, getSelectedReasoningEffort } from './ModelCon
 export { default as AiSettings } from './AiSettings';
 export { default as EncryptionKeySettings } from './EncryptionKeySettings';
 export { default as SkillSettings } from './SkillSettings';
+export { default as MemorySettings } from './MemorySettings';
+export type { MemorySettingsProps } from './MemorySettings';
 export { default as ImageModelSettings } from './ImageModelSettings';
 export { default as FontSettings } from './FontSettings';
 export { fontListItems, GOOGLE_FONTS, listFonts, normalizeLocalFonts, readInstalledFonts } from './fonts';

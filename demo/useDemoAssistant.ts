@@ -1,3 +1,4 @@
+import type { MemoryOptions } from '../src/memory';
 import { createIndexedDbImageStore, createResponsesSender, getEntryModelContent, getSessionSystemPrompt, getSelectedReasoningEffort, resolvePlaceholders, resolveSelection, useAssistant, type AiConfig, type AiFeatures, type AssistantSnapshot, type AssistantStorage, type ChatMessage, type PlaceholderConfig, type RegisteredTool, type ResponsesRequestSnapshot, type ResponsesTool } from '../src';
 import type { AssistantController, AssistantForkEvent, ToolEvent } from '../src/assistantTypes';
 import type { SessionImage } from '../src/sessionTypes';
@@ -37,6 +38,7 @@ export const DEFAULT_SIMULATION_OPTIONS: Readonly<DemoSimulationOptions> = {
 export interface DemoAssistantOptions {
   hostTools?: readonly RegisteredTool[];
   placeholders?: PlaceholderConfig;
+  memory?: MemoryOptions;
 }
 
 const DEFAULT_DEMO_HOST_TOOLS: readonly ResponsesTool[] = [
@@ -373,7 +375,7 @@ export function useDemoAssistant(
       }));
       let generatedImage: SessionImage | undefined;
       await createResponsesSender({ baseURL: endpoint.endpoint, apiKey: endpoint.apiKey, model: model.modelId,
-        instructions: activeSystemPrompt, builtIn: { config, builtInSkills: DEMO_BUILT_IN_SKILLS, features, loadImage: events.loadImage, saveImage: events.saveImage, askQuestions: events.askQuestions, onImage: image => { generatedImage ??= image; } },
+        instructions: activeSystemPrompt, builtIn: { config, builtInSkills: DEMO_BUILT_IN_SKILLS, features, loadImage: events.loadImage, saveImage: events.saveImage, askQuestions: events.askQuestions, memory: options?.memory, onImage: image => { generatedImage ??= image; } },
         onRequest,
         maxOutputTokens: model.maxTokens, onReasoning: events.onReasoning, onUsage: events.onUsage,
         history: events.history, onHistory: events.onHistory, onLimit: events.onLimit, shouldYield: events.shouldYield,

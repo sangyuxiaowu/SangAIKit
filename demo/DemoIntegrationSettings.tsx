@@ -11,6 +11,7 @@ const FEATURE_OPTIONS: { key: keyof AiFeatures; label: string; description: stri
   { key: 'placeholders', label: '占位符替换', description: '发送前将 {{占位符}} 替换为宿主实时内容并保存赋值快照。' },
   { key: 'sessionToolPicker', label: '右上角工具设置', description: '是否在助手标题栏右上角显示自带的树形工具选择面板（宿主也可关闭后在输入工具栏插槽自定义）。' },
   { key: 'askQuestions', label: '向用户提问', description: '默认关闭，需主动启用；允许 AI 一次性发起单题或多题交互式提问并支持自定义回复。' },
+  { key: 'memory', label: '长期记忆', description: '默认关闭，需主动启用；注册记忆工具、注入全局与项目记忆摘要，并在配置中心显示「记忆」页。演示数据保存在浏览器 IndexedDB 且不加密。' },
   { key: 'speechRecognition', label: '语音输入', description: '浏览器支持 SpeechRecognition 时显示语音输入按钮。' }
 ];
 
@@ -40,7 +41,8 @@ export default function DemoIntegrationSettings({
     ...(features.skills && skillCount ? ['skill'] : []),
     ...(features.imageGeneration && validImageModelCount > 1 ? ['list_image_models'] : []),
     ...(features.imageGeneration && validImageModelCount ? ['generate_image'] : []),
-    ...(features.askQuestions ? ['ask_questions'] : [])
+    ...(features.askQuestions ? ['ask_questions'] : []),
+    ...(features.memory ? ['memory_search', 'memory_save', 'memory_delete'] : [])
   ];
 
   const updateLimit = (key: LimitKey, value: string) => {

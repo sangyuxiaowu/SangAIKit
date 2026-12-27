@@ -57,5 +57,7 @@ export interface SettingsProps {
   renderBackgroundRemoval?: (english: boolean) => ReactNode;
   renderFonts?: (fonts: LocalFontSelection[], onChange: (fonts: LocalFontSelection[]) => void, english: boolean, enabled: { localFonts: boolean; onlineFonts: boolean }) => ReactNode;
   renderSkills?: (skills: AiSkillConfig[], onChange: (skills: AiSkillConfig[]) => Promise<void>, english: boolean, builtInSkills?: AiSkillConfig[]) => ReactNode;
+  /** 记忆管理页；仅在 features.memory 开启且提供该插槽时显示标签页。记忆即时写入宿主存储，不随配置的保存按钮提交 */
+  renderMemory?: (english: boolean) => ReactNode;
   renderEncryption?: (manager: EncryptionManager, callbacks: { onStatus: (status: EncryptionStatus) => void; onBusy: (busy: boolean) => void; onBackupPending: (pending: boolean) => void; onChanged: () => Promise<void> }, english: boolean) => ReactNode;
 }

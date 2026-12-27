@@ -27,7 +27,8 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
-  Info
+  Info,
+  BrainCircuit
 } from 'lucide-react';
 import type { AiEndpointConfig, AiModelConfig, AiSkillConfig, EncryptionStatus, QuickSnippet, SettingsProps } from './settingsTypes';
 import type { ReasoningEffort } from './ModelControls';
@@ -124,7 +125,7 @@ const ToggleSwitch: React.FC<{
 
 export default function AiSettings({ config, features: featureSettings, onSave, onBack, english, theme = 'dark', store, onKeyChanged, initialSecurity,
   createEndpoint, createModel, normalizeConfig, resolveSelection, defaults,
-  renderImageModels, renderBackgroundRemoval, renderFonts, renderSkills, renderEncryption, showTurnLimits = true, supportsVision = true, recommendedSnippets = [], builtInSkills, notice }: SettingsProps) {
+  renderImageModels, renderBackgroundRemoval, renderFonts, renderSkills, renderMemory, renderEncryption, showTurnLimits = true, supportsVision = true, recommendedSnippets = [], builtInSkills, notice }: SettingsProps) {
   const { systemPrompt: SYSTEM_PROMPT, imageToolPrompt: DEFAULT_IMAGE_TOOL_PROMPT, quickSnippets: DEFAULT_QUICK_SNIPPETS,
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES,
     askQuestionTimeoutSeconds: DEFAULT_ASK_QUESTION_TIMEOUT = 0 } = defaults;
@@ -141,7 +142,7 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     });
     return initial;
   });
-  const [tab, setTab] = useState<'models' | 'other' | 'images' | 'removal' | 'prompt' | 'skills' | 'snippets'>(initialSecurity ? 'other' : 'models');
+  const [tab, setTab] = useState<'models' | 'other' | 'images' | 'removal' | 'prompt' | 'skills' | 'memory' | 'snippets'>(initialSecurity ? 'other' : 'models');
   const [keyStatus, setKeyStatus] = useState<EncryptionStatus | null>(store.encryption ? null : 'ready');
   const [keyBusy, setKeyBusy] = useState(false);
   const [backupPending, setBackupPending] = useState(false);
@@ -329,6 +330,12 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
       tooltip: label('管理纯文本任务规则', 'Manage plain-text task rules')
     },
     {
+      id: 'memory' as const,
+      label: label('记忆', 'Memory'),
+      icon: BrainCircuit,
+      tooltip: label('管理全局与项目长期记忆', 'Manage global and project memories')
+    },
+    {
       id: 'snippets' as const,
       label: label('快捷短语', 'Quick Snippets'),
       icon: MessageSquare,
@@ -342,7 +349,7 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
       alert: keyStatus === 'missing' || keyStatus === 'locked',
       tooltip: label('密钥加密存储与轮次限制', 'Encryption storage and turn limits')
     }
-  ].filter(item => item.id !== 'images' || (renderImageModels && features.imageGeneration)).filter(item => item.id !== 'removal' || features.backgroundRemoval).filter(item => item.id !== 'skills' || (renderSkills && features.skills)).filter(item => item.id !== 'snippets' || features.quickSnippets).filter(item => item.id !== 'other' || showTurnLimits || (renderFonts && features.fontManagement) || store.encryption), [draft.endpoints, draft.imageModels, draft.skills?.length, snippets.length, keyStatus, english, renderImageModels, renderSkills, renderFonts, features.imageGeneration, features.backgroundRemoval, features.skills, features.quickSnippets, features.fontManagement, features.onlineFonts, showTurnLimits, store.encryption]);
+  ].filter(item => item.id !== 'images' || (renderImageModels && features.imageGeneration)).filter(item => item.id !== 'removal' || features.backgroundRemoval).filter(item => item.id !== 'skills' || (renderSkills && features.skills)).filter(item => item.id !== 'memory' || (renderMemory && features.memory)).filter(item => item.id !== 'snippets' || features.quickSnippets).filter(item => item.id !== 'other' || showTurnLimits || (renderFonts && features.fontManagement) || store.encryption), [draft.endpoints, draft.imageModels, draft.skills?.length, snippets.length, keyStatus, english, renderImageModels, renderSkills, renderMemory, renderFonts, features.memory, features.imageGeneration, features.backgroundRemoval, features.skills, features.quickSnippets, features.fontManagement, features.onlineFonts, showTurnLimits, store.encryption]);
 
   useEffect(() => {
     if (!tabList.some(item => item.id === tab)) setTab('models');
@@ -1293,6 +1300,8 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
             )}
 
             {tab === 'skills' && renderSkills?.(draft.skills ?? [], handleSkillsChange, english, builtInSkills)}
+
+            {tab === 'memory' && renderMemory?.(english)}
 
             {/* TAB: 系统提示词 */}
             {tab === 'prompt' && (
