@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createBuiltInTools } from './builtInTools';
 import { DEFAULT_AI_FEATURES } from './features';
 import { createEndpoint } from './modelConfig';
-import { createMemoryStore, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, normalizeMemoryEntry, parseMemoryImport, searchMemories, type MemoryOptions } from './memory';
+import { createMemoryStore, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, normalizeMemoryEntry, parseMemoryImport, searchMemories, summarizeSessionToMemory, type MemoryOptions } from './memory';
 import { listAvailableTools } from './toolRegistry';
 import type { AiConfig } from './settingsTypes';
 
@@ -105,4 +105,24 @@ test('exports and imports atomically', () => {
   expect(parseMemoryImport(exportMemories(entries)).map(entry => entry.content)).toEqual(['a', 'b']);
   expect(() => parseMemoryImport(JSON.stringify({ memories: [{ content: 'ok' }, { content: '' }] }))).toThrow();
   expect(() => parseMemoryImport('not json')).toThrow();
+});
+
+test('summarizeSessionToMemory validates model output and reuses save rules', async () => {
+  const store = createMemoryStore();
+  const options = { store, projectId: 'p' };
+  await run(options, 'memory_save', { content: '主角左手有疤', kind: 'setting' });
+  let prompt = '';
+  const reply = '```json\n' + JSON.stringify([
+    { content: '主角左手有疤' }, { content: '反派知晓身世', kind: 'event' }, { content: '', kind: 'event' }, 'bad', { content: 'x', kind: 'nope' }
+  ]) + '\n```';
+  const result = await summarizeSessionToMemory(options, { messages: [{ role: 'user', content: '继续写第三十章' }, { role: 'assistant', content: '好的' }], generate: async text => { prompt = text; return reply; } }, signal);
+  expect(prompt).toContain('主角左手有疤');
+  expect(prompt).toContain('继续写第三十章');
+  expect(result.saved.map(entry => entry.content)).toEqual(['主角左手有疤', '反派知晓身世']);
+  expect(result.skipped).toBe(3);
+  expect(await store.list()).toHaveLength(2);
+  const declined = await summarizeSessionToMemory({ ...options, confirmWrite: async () => false }, { messages: [{ role: 'user', content: '新设定' }], generate: async () => '[{"content":"新的一条"}]' }, signal);
+  expect(declined).toEqual({ saved: [], declined: 1, skipped: 0 });
+  await expect(summarizeSessionToMemory(options, { messages: [{ role: 'user', content: 'hi there' }], generate: async () => 'not json' }, signal)).rejects.toThrow('valid JSON');
+  expect(await summarizeSessionToMemory(options, { messages: [], generate: async () => { throw new Error('unused'); } }, signal)).toEqual({ saved: [], declined: 0, skipped: 0 });
 });

@@ -56,6 +56,20 @@ const sender = createResponsesSender({
 
 `confirmWrite` 在保存和删除前调用，参数包含 `action`、待写入的 `entry` 与已有的 `previous`；返回 `false` 时不改动存储，工具结果为 `{ saved: false, declined: true }`（删除为 `{ deleted: false, declined: true }`）。可在回调中复用 `ask_questions` 面板或自己的确认对话框。
 
+## 会话摘要提炼
+
+长篇创作超出上下文时，可在会话结束或达到阈值后主动调用 `summarizeSessionToMemory`，让模型把对话提炼为记忆。SangAIKit 不自行发起请求，由宿主通过 `generate` 提供模型调用：
+
+```ts
+const result = await summarizeSessionToMemory(memoryOptions, {
+  messages: session.entries.map(entry => ({ role: entry.role, content: entry.content })),
+  generate: (prompt, signal) => callMyModel(prompt, signal) // 返回 JSON 数组文本
+}, signal);
+// result: { saved, declined, skipped }
+```
+
+提炼结果逐条经过与 `memory_save` 相同的校验、去重、数量上限和 `confirmWrite`；模型输出不是 JSON 数组时整体抛错，单条无效则跳过。对话和已有记忆在提示词中被标注为待处理数据，仅发送最近的 `maxTranscriptChars` 字符。该调用会产生一次模型请求和费用，且默认不会自动触发。
+
 ## 自定义存储与检索
 
 `MemoryStore` 接口为 `list / upsert / delete / clear`，另有可选的 `search(query, signal)`。宿主可用后端数据库实现并在 `search` 中接入向量检索；省略时使用内置关键词检索（整词匹配与中文二元组打分，置顶略加权）。`createMemoryStore()` 为内存实现，`createIndexedDbMemoryStore(name)` 为浏览器实现。
