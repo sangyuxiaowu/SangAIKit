@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { BookOpen, Bot, Image as ImageIcon, LayoutDashboard, LoaderCircle, MessageSquare, Monitor, Moon, Palette, Rocket, RotateCcw, Scissors, Sliders, Sparkles, Sun, Trash2, Wand2 } from 'lucide-react';
-import { AiAssistant, AiSettings, ConfigDecryptionError, EncryptionKeySettings, FontSettings, ImageModelSettings, ModelControls, SkillSettings, TokenUsageBar, DEFAULT_SETTINGS, availableImageModels, createBrowserAiStore, createEndpoint, createImageUpload, createKeyBackupCodec, createModel, createToolRegistry, listAvailableTools, normalizeConfig, normalizeAiFeatures, resolveSelection, selectModel, sessionUsageSummary, sumUsage, updateActiveModel, useFloatingPanel, useResolvedTheme, type AiConfig, type AiFeatures, type AssistantTheme, type ComposerController, type FloatingStore, type InsertGalleryImageInput, type PlaceholderConfig, type PlaceholderItem, type ResponsesRequestSnapshot, type StartSessionOptions } from '../src';
+import { AiAssistant, AiSettings, ConfigDecryptionError, EncryptionKeySettings, FontSettings, ImageModelSettings, MemorySettings, ModelControls, SkillSettings, TokenUsageBar, DEFAULT_SETTINGS, availableImageModels, createBrowserAiStore, createEndpoint, createImageUpload, createIndexedDbMemoryStore, createKeyBackupCodec, createModel, createToolRegistry, listAvailableTools, normalizeConfig, normalizeAiFeatures, resolveSelection, selectModel, sessionUsageSummary, sumUsage, updateActiveModel, useFloatingPanel, useResolvedTheme, type AiConfig, type AiFeatures, type AssistantTheme, type ComposerController, type FloatingStore, type InsertGalleryImageInput, type PlaceholderConfig, type PlaceholderItem, type ResponsesRequestSnapshot, type StartSessionOptions } from '../src';
 import { DEMO_FEATURES, forkDemoConversation, loadDemoImage, seedDemoShowcaseSession, useDemoAssistant } from './useDemoAssistant';
 import { DEMO_BUILT_IN_SKILLS } from './demoBuiltInSkills';
 import { DEMO_SKILL_PRESETS } from './demoSkillPresets';
@@ -15,6 +15,7 @@ import DemoDocsView, { DOC_CHAPTERS } from './DemoDocsView';
 import { THEME_PALETTES, buildThemeStyleVariables, getPaletteById, type PaletteId } from './palettes';
 import './demo.css';
 
+const DEMO_MEMORY_PROJECT_ID = 'demo-novel';
 const floatingStorageKey = 'sang-ai-kit-demo-window';
 const floatingStore: FloatingStore = {
   async loadUiState() { try { return JSON.parse(localStorage.getItem(floatingStorageKey) || '{}'); } catch { return {}; } },
@@ -296,12 +297,15 @@ function Demo() {
     setCustomAccent(null);
   };
 
+  const memoryStore = useMemo(() => createIndexedDbMemoryStore('sang-ai-kit-demo-memory'), []);
+  const memoryOptions = useMemo(() => ({ store: memoryStore, projectId: DEMO_MEMORY_PROJECT_ID }), [memoryStore]);
+
   const baseAssistant = useDemoAssistant(
     config,
     features,
     (request: ResponsesRequestSnapshot) => setLastRequest(redactRequestSnapshot(request)),
     harness.simulation,
-    { hostTools, placeholders: placeholderConfig }
+    { hostTools, placeholders: placeholderConfig, memory: memoryOptions }
   );
 
   const reloadConfig = async () => {
@@ -917,6 +921,7 @@ function Demo() {
           builtInSkills={DEMO_BUILT_IN_SKILLS}
           renderImageModels={(draft, onChange, english) => <ImageModelSettings config={draft} onChange={onChange} english={english} />}
           renderSkills={(skills, onChange, english, builtIns) => <SkillSettings skills={skills} onChange={onChange} english={english} builtInSkills={builtIns ?? DEMO_BUILT_IN_SKILLS} presets={DEMO_SKILL_PRESETS} />}
+          renderMemory={english => <MemorySettings store={memoryStore} projectId={DEMO_MEMORY_PROJECT_ID} projectLabel="演示小说" english={english} />}
           renderFonts={(fonts, onChange, english, enabled) => (
             <FontSettings
               fonts={fonts}

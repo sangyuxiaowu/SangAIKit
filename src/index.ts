@@ -11,6 +11,8 @@ export { default as ModelControls, getSelectedReasoningEffort } from './ModelCon
 export { default as AiSettings } from './AiSettings';
 export { default as EncryptionKeySettings } from './EncryptionKeySettings';
 export { default as SkillSettings } from './SkillSettings';
+export { default as MemorySettings } from './MemorySettings';
+export type { MemorySettingsProps } from './MemorySettings';
 export { default as ImageModelSettings } from './ImageModelSettings';
 export { default as FontSettings } from './FontSettings';
 export { fontListItems, GOOGLE_FONTS, listFonts, normalizeLocalFonts, readInstalledFonts } from './fonts';
@@ -60,3 +62,5 @@ export type { ImageStore } from './imageStore';
 export type { ToolCall, ToolLoopOptions, ToolLoopResponse } from './toolLoop';
 export type { KeyBackupOptions } from './encryption';
 export type { AssistantRunner, AssistantSnapshot, AssistantStorage, RegenerateContext, UseAssistantOptions } from './useAssistant';
+export { DEFAULT_MEMORY_KIND_DEFINITIONS, MAX_MEMORIES_PER_SCOPE, MAX_MEMORY_CONTENT, MEMORY_KINDS, MEMORY_TOOL_NAMES, createIndexedDbMemoryStore, createMemoryStore, createMemoryToolDefinitions, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, memoryToolDefinitions, normalizeMemoryEntry, parseMemoryImport, searchMemories, summarizeSessionToMemory } from './memory';
+export type { MemoryEntry, MemoryExtractionOptions, MemoryExtractionResult, MemoryFilter, MemoryKind, MemoryKindDefinition, MemoryOptions, MemoryQuery, MemoryScope, MemoryStore, MemoryWriteRequest } from './memory';

@@ -805,6 +805,10 @@
     min-height: calc(var(--spacing) * 9);
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .min-h-24, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).min-h-24 {
+    min-height: calc(var(--spacing) * 24);
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .w-1\.5, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).w-1\.5 {
     width: calc(var(--spacing) * 1.5);
   }
@@ -3396,6 +3400,11 @@
     --sang-ai-tw-ring-color: var(--color-indigo-500);
   }
 
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .blur, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).blur {
+    --sang-ai-tw-blur: blur(8px);
+    filter: var(--sang-ai-tw-blur, ) var(--sang-ai-tw-brightness, ) var(--sang-ai-tw-contrast, ) var(--sang-ai-tw-grayscale, ) var(--sang-ai-tw-hue-rotate, ) var(--sang-ai-tw-invert, ) var(--sang-ai-tw-saturate, ) var(--sang-ai-tw-sepia, ) var(--sang-ai-tw-drop-shadow, );
+  }
+
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .drop-shadow-\[0_0_6px_rgba\(96\,165\,250\,0\.5\)\],:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).drop-shadow-\[0_0_6px_rgba\(96\,165\,250\,0\.5\)\] {
     --sang-ai-tw-drop-shadow-size: drop-shadow(0 0 6px var(--sang-ai-tw-drop-shadow-color, #60a5fa80));
     --sang-ai-tw-drop-shadow: var(--sang-ai-tw-drop-shadow-size);
@@ -3949,6 +3958,10 @@
       color: var(--color-indigo-300);
     }
 
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:text-rose-300:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:text-rose-300:hover {
+      color: var(--color-rose-300);
+    }
+
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .hover\:text-rose-400:hover, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).hover\:text-rose-400:hover {
       color: var(--color-rose-400);
     }
@@ -4024,6 +4037,16 @@
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .focus\:border-indigo-500:focus, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).focus\:border-indigo-500:focus {
     border-color: var(--color-indigo-500);
+  }
+
+:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .focus\:border-indigo-500\/60:focus, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).focus\:border-indigo-500\/60:focus {
+    border-color: #625fff99;
+  }
+
+@supports (color: color-mix(in lab, red, red)) {
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .focus\:border-indigo-500\/60:focus, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).focus\:border-indigo-500\/60:focus {
+      border-color: color-mix(in oklab, var(--color-indigo-500) 60%, transparent);
+    }
   }
 
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .focus\:ring-1:focus, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).focus\:ring-1:focus {
@@ -4179,6 +4202,10 @@
 
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:min-h-\[520px\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:min-h-\[520px\] {
       min-height: 520px;
+    }
+
+    :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:w-40, :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:w-40 {
+      width: calc(var(--spacing) * 40);
     }
 
     :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .sm\:w-\[min\(56vw\,900px\)\],:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).sm\:w-\[min\(56vw\,900px\)\] {

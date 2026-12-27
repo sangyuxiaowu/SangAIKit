@@ -9,6 +9,7 @@ import { normalizeAiFeatures, type AiFeatures } from './features';
 import { mergeSkills, readSkill, skillsPrompt } from './skills';
 import { createBackgroundRemovalTool } from './background-removal/tool';
 import { parseAskQuestionsArgs, type AskQuestionsHandler } from './askQuestions';
+import { executeMemoryTool, type MemoryOptions } from './memory';
 import { builtInToolDefinitions } from './builtInToolDefinitions';
 import { deliverImageResult, ImageApplicationError, type ImageToolExtension, type ImageToolExtensions } from './imageToolHost';
 
@@ -28,6 +29,8 @@ export interface BuiltInToolOptions {
   imageExtensions?: ImageToolExtensions<ImageToolExtension>;
   /** Interactive handler for the ask_questions built-in tool (requires features.askQuestions: true) */
   askQuestions?: AskQuestionsHandler;
+  /** Memory store and policy for the memory_* built-in tools (requires features.memory: true) */
+  memory?: MemoryOptions;
 }
 
 export function createBuiltInTools(options: BuiltInToolOptions): { tools: ResponsesTool[]; instructions: string } {
@@ -43,7 +46,7 @@ export function createBuiltInTools(options: BuiltInToolOptions): { tools: Respon
   const imageModels = features.imageGeneration && ((options.loadImage && options.saveImage) || options.imageExtensions?.generate_image) ? availableImageModels(config) : [];
   let failures = 0;
   const applicationFailures = new Set<string>();
-  const tools: ResponsesTool[] = builtInToolDefinitions({ features, config, skills, imageModels, imageStorage: Boolean(options.loadImage && options.saveImage), imageExtensions: options.imageExtensions, askQuestionsHandler: Boolean(options.askQuestions) }).map(definition => ({
+  const tools: ResponsesTool[] = builtInToolDefinitions({ features, config, skills, imageModels, imageStorage: Boolean(options.loadImage && options.saveImage), imageExtensions: options.imageExtensions, askQuestionsHandler: Boolean(options.askQuestions), memoryStore: Boolean(options.memory), memoryKinds: options.memory?.kinds }).map(definition => ({
     ...definition,
     execute: async (args, signal) => {
       signal.throwIfAborted();
@@ -52,6 +55,7 @@ export function createBuiltInTools(options: BuiltInToolOptions): { tools: Respon
         const questions = parseAskQuestionsArgs(args);
         return options.askQuestions!(questions, signal, { timeoutSeconds: askQuestionTimeoutSeconds });
       }
+      if (definition.name.startsWith('memory_')) return executeMemoryTool(definition.name, args, options.memory!, signal);
       if (definition.name === 'remove_background') {
         try { return await createBackgroundRemovalTool({ ...options, extension: options.imageExtensions?.remove_background }).execute(args, signal); }
         catch (error) {
