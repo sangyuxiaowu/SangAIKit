@@ -8,6 +8,7 @@ export interface AiFeatures {
   placeholders: boolean;
   sessionToolPicker: boolean;
   askQuestions: boolean;
+  memory: boolean;
   speechRecognition: boolean;
 }
 
@@ -21,6 +22,7 @@ export const DEFAULT_AI_FEATURES: Readonly<AiFeatures> = {
   placeholders: true,
   sessionToolPicker: true,
   askQuestions: false,
+  memory: false,
   speechRecognition: true
 };
 

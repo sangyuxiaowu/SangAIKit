@@ -60,3 +60,5 @@ export type { ImageStore } from './imageStore';
 export type { ToolCall, ToolLoopOptions, ToolLoopResponse } from './toolLoop';
 export type { KeyBackupOptions } from './encryption';
 export type { AssistantRunner, AssistantSnapshot, AssistantStorage, RegenerateContext, UseAssistantOptions } from './useAssistant';
+export { MAX_MEMORIES_PER_SCOPE, MAX_MEMORY_CONTENT, MEMORY_KINDS, MEMORY_TOOL_NAMES, createIndexedDbMemoryStore, createMemoryStore, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, memoryToolDefinitions, normalizeMemoryEntry, parseMemoryImport, searchMemories } from './memory';
+export type { MemoryEntry, MemoryFilter, MemoryKind, MemoryOptions, MemoryQuery, MemoryScope, MemoryStore, MemoryWriteRequest } from './memory';

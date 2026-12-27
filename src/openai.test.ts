@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createResponsesSender } from './openai';
 import { createEndpoint } from './modelConfig';
+import { createMemoryStore, executeMemoryTool } from './memory';
 
 test('sends message history and streams text without storing the response', async () => {
   const originalFetch = globalThis.fetch;
@@ -388,5 +389,36 @@ test('built-in image integration does not send image tools or prompts without va
     await send([{ role: 'user', content: 'hello' }], new AbortController().signal, () => {});
     expect(JSON.stringify(requestBody.tools)).not.toContain('generate_image');
     expect(requestBody.instructions).toBe('System');
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('injects memory into instructions only when the feature, store and a memory tool are enabled', async () => {
+  const originalFetch = globalThis.fetch;
+  let instructions: unknown;
+  let tools: { name: string }[] = [];
+  globalThis.fetch = Object.assign(async (_url: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as { instructions?: string; tools?: { name: string }[] };
+    instructions = body.instructions;
+    tools = body.tools ?? [];
+    return new Response('event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}}\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  }, { preconnect: originalFetch.preconnect }) as typeof fetch;
+  try {
+    const endpoint = createEndpoint('openai');
+    const config = { endpoints: [endpoint], activeSelection: { endpointId: endpoint.id, modelId: endpoint.models[0].id }, systemPrompt: 'System' };
+    const store = createMemoryStore();
+    await executeMemoryTool('memory_save', { content: '主角左手有疤' }, { store, projectId: 'p' }, new AbortController().signal);
+    const send = (features: Record<string, boolean>, enabledTools?: string[], memory = { store, projectId: 'p' }) =>
+      createResponsesSender({ baseURL: 'https://example.com/v1', apiKey: 'test', model: 'model', builtIn: { config, features, memory, enabledTools } })([{ role: 'user', content: 'Hi' }], new AbortController().signal, () => {});
+    await send({ memory: true });
+    expect(String(instructions)).toContain('主角左手有疤');
+    expect(tools.map(tool => tool.name)).toContain('memory_save');
+    await send({ memory: true }, ['memory_search']);
+    expect(String(instructions)).not.toContain('memory_save');
+    await send({ memory: false });
+    expect(instructions).toBe('System');
+    await send({ memory: true }, ['skill']);
+    expect(instructions).toBe('System');
+    await send({ memory: true }, undefined, { store: { ...store, list: async () => { throw new Error('boom'); } }, projectId: 'p' });
+    expect(String(instructions)).toStartWith('System');
   } finally { globalThis.fetch = originalFetch; }
 });

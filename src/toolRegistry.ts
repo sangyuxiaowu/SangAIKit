@@ -74,7 +74,10 @@ export const BUILT_IN_TOOL_LABELS: Readonly<Record<string, [string, string]>> = 
   skill: ['读取 SKILL 规则', 'Read skill'],
   list_image_models: ['查询生图模型', 'List image models'],
   generate_image: ['生成视觉图像', 'Generate image'],
-  ask_questions: ['向用户提问', 'Ask user questions']
+  ask_questions: ['向用户提问', 'Ask user questions'],
+  memory_search: ['检索记忆', 'Search memory'],
+  memory_save: ['保存记忆', 'Save memory'],
+  memory_delete: ['删除记忆', 'Delete memory']
 };
 
 export const BUILT_IN_TOOL_GROUPS: Readonly<Record<string, [string, string]>> = {
@@ -83,7 +86,10 @@ export const BUILT_IN_TOOL_GROUPS: Readonly<Record<string, [string, string]>> = 
   skill: ['知识与技能', 'Skills & Guides'],
   list_image_models: ['图像生成', 'Image Generation'],
   generate_image: ['图像生成', 'Image Generation'],
-  ask_questions: ['用户交互', 'User Interaction']
+  ask_questions: ['用户交互', 'User Interaction'],
+  memory_search: ['长期记忆', 'Memory'],
+  memory_save: ['长期记忆', 'Memory'],
+  memory_delete: ['长期记忆', 'Memory']
 };
 
 export const BUILT_IN_TOOL_UI_DESCRIPTIONS: Readonly<Record<string, [string, string]>> = {
@@ -92,7 +98,10 @@ export const BUILT_IN_TOOL_UI_DESCRIPTIONS: Readonly<Record<string, [string, str
   skill: ['读取已配置的业务规范与 SKILL 指导文档', 'Read configured skill instructions and guidelines'],
   list_image_models: ['查看当前已启用的图像生成模型及能力参数', 'Inspect enabled image generation models and capabilities'],
   generate_image: ['根据提示词或参考图生成新图片并保存到会话画廊', 'Generate or edit images from prompts or reference images'],
-  ask_questions: ['向用户发起单题或多题交互式提问，支持预设选项与自定义回复', 'Ask the user one or more interactive questions with options and custom replies']
+  ask_questions: ['向用户发起单题或多题交互式提问，支持预设选项与自定义回复', 'Ask the user one or more interactive questions with options and custom replies'],
+  memory_search: ['检索已保存的全局与项目长期记忆', 'Search saved global and project memories'],
+  memory_save: ['保存或更新长期记忆，如设定、事件、伏笔与偏好', 'Save or update memories such as settings, events and preferences'],
+  memory_delete: ['删除过时或错误的长期记忆', 'Delete outdated or incorrect memories']
 };
 
 function resolveLocalizedText(value: ToolLabel | undefined, english: boolean): string | undefined {

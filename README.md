@@ -50,6 +50,7 @@ bun run dev
 - [占位符与发送时快照](docs/10-placeholders.md)
 - [输入框与工具栏](docs/11-composer-and-toolbar.md)
 - [将项目预览交给视觉模型](docs/12-visual-preview-for-llm.md)
+- [长期记忆](docs/13-memory.md)
 - [本地抠图](docs/background-removal.md)
 
 ## 接入说明

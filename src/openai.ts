@@ -8,7 +8,8 @@ import { runToolLoop } from './toolLoop';
 import { estimateResponseInput, normalizeUsage, prepareResponseInput, sanitizeResponseItems } from './conversationUtils';
 import { generateId } from './id';
 import { createBuiltInTools, type BuiltInToolOptions } from './builtInTools';
-import type { AiFeatures } from './features';
+import { normalizeAiFeatures, type AiFeatures } from './features';
+import { loadMemoryPrompt } from './memory';
 import { isPlaceholdersEnabled, resolvePlaceholders, type PlaceholderConfig } from './placeholders';
 
 export { reasoningRequestParams } from './responses';
@@ -125,7 +126,12 @@ export function createResponsesSender(config: ResponsesConfig): ChatSender {
       : allBuiltIn;
     const hostTools = allowed ? (config.tools || []).filter(tool => allowed.has(tool.name)) : (config.tools || []);
     const tools = [...hostTools, ...(builtIn?.tools || [])];
-    const instructions = builtIn?.instructions ?? resolvedBaseInstructions;
+    const baseInstructions = builtIn?.instructions ?? resolvedBaseInstructions;
+    const memoryToolNames = (builtIn?.tools || []).map(tool => tool.name).filter(name => name.startsWith('memory_'));
+    // 记忆读取失败时不阻断对话；工具调用会各自报告存储错误
+    const memoryPrompt = config.builtIn?.memory && normalizeAiFeatures(config.builtIn.features).memory && memoryToolNames.length
+      ? await loadMemoryPrompt(config.builtIn.memory, memoryToolNames).catch(() => '') : '';
+    const instructions = memoryPrompt ? (baseInstructions ? `${baseInstructions}\n\n${memoryPrompt}` : memoryPrompt) : baseInstructions;
     const newMessages: ResponseInputItem[] = (config.history?.length ? messages.slice(-1) : messages).map(message => {
       const text = message.sentContent ?? message.content;
       if (message.role !== 'user' || !message.images?.length) return { role: message.role, content: text };
