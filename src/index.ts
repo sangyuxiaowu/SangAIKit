@@ -62,5 +62,5 @@ export type { ImageStore } from './imageStore';
 export type { ToolCall, ToolLoopOptions, ToolLoopResponse } from './toolLoop';
 export type { KeyBackupOptions } from './encryption';
 export type { AssistantRunner, AssistantSnapshot, AssistantStorage, RegenerateContext, UseAssistantOptions } from './useAssistant';
-export { MAX_MEMORIES_PER_SCOPE, MAX_MEMORY_CONTENT, MEMORY_KINDS, MEMORY_TOOL_NAMES, createIndexedDbMemoryStore, createMemoryStore, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, memoryToolDefinitions, normalizeMemoryEntry, parseMemoryImport, searchMemories, summarizeSessionToMemory } from './memory';
-export type { MemoryEntry, MemoryExtractionOptions, MemoryExtractionResult, MemoryFilter, MemoryKind, MemoryOptions, MemoryQuery, MemoryScope, MemoryStore, MemoryWriteRequest } from './memory';
+export { DEFAULT_MEMORY_KIND_DEFINITIONS, MAX_MEMORIES_PER_SCOPE, MAX_MEMORY_CONTENT, MEMORY_KINDS, MEMORY_TOOL_NAMES, createIndexedDbMemoryStore, createMemoryStore, createMemoryToolDefinitions, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, memoryToolDefinitions, normalizeMemoryEntry, parseMemoryImport, searchMemories, summarizeSessionToMemory } from './memory';
+export type { MemoryEntry, MemoryExtractionOptions, MemoryExtractionResult, MemoryFilter, MemoryKind, MemoryKindDefinition, MemoryOptions, MemoryQuery, MemoryScope, MemoryStore, MemoryWriteRequest } from './memory';

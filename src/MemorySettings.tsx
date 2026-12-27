@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Download, Pencil, Pin, PinOff, Plus, Search, Trash2, Upload } from 'lucide-react';
 import {
-  MAX_MEMORIES_PER_SCOPE, MAX_MEMORY_CONTENT, MEMORY_KINDS, exportMemories, listVisibleMemories, normalizeMemoryEntry, parseMemoryImport, searchMemories,
-  type MemoryEntry, type MemoryKind, type MemoryScope, type MemoryStore
+  MAX_MEMORIES_PER_SCOPE, MAX_MEMORY_CONTENT, exportMemories, listVisibleMemories, normalizeMemoryEntry, parseMemoryImport, resolveMemoryKinds, searchMemories,
+  type MemoryEntry, type MemoryKind, type MemoryKindDefinition, type MemoryScope, type MemoryStore
 } from './memory';
 
 export interface MemorySettingsProps {
@@ -13,21 +13,23 @@ export interface MemorySettingsProps {
   /** 项目名称，用于界面展示 */
   projectLabel?: string;
   exportPrefix?: string;
+  /** 与 MemoryOptions.kinds 使用相同的类型配置 */
+  kinds?: readonly MemoryKindDefinition[];
 }
-
-const KIND_LABELS: Record<MemoryKind, [string, string]> = {
-  setting: ['设定', 'Setting'], event: ['事件', 'Event'], foreshadowing: ['伏笔', 'Foreshadowing'],
-  preference: ['偏好', 'Preference'], summary: ['摘要', 'Summary'], other: ['其他', 'Other']
-};
 
 interface Draft { id?: string; scope: MemoryScope; kind: MemoryKind; title: string; content: string; tags: string; pinned: boolean }
 
 const input = 'w-full rounded-xl border border-slate-750 bg-slate-950/70 px-3 py-2 text-xs text-slate-200 outline-none focus:border-indigo-500/60';
 const ghostButton = 'px-3 py-1.5 rounded-xl bg-slate-850 hover:bg-slate-800 disabled:opacity-40 text-xs font-semibold text-slate-300 hover:text-white border border-slate-750 transition-colors flex items-center gap-1.5 cursor-pointer';
 
-export default function MemorySettings({ store, projectId, english, projectLabel, exportPrefix = 'sang-ai-memories' }: MemorySettingsProps) {
+export default function MemorySettings({ store, projectId, english, projectLabel, exportPrefix = 'sang-ai-memories', kinds }: MemorySettingsProps) {
   const formId = useId();
   const label = (zh: string, en: string) => (english ? en : zh);
+  const resolvedKinds = resolveMemoryKinds(kinds);
+  const kindLabel = (id: string) => {
+    const definition = resolvedKinds.find(kind => kind.id === id);
+    return definition ? (english ? definition.label.en || definition.label.zh : definition.label.zh) : id;
+  };
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [scopeFilter, setScopeFilter] = useState<'all' | MemoryScope>('all');
@@ -61,12 +63,15 @@ export default function MemorySettings({ store, projectId, english, projectLabel
     return search.trim() ? searchMemories(scoped, { query: search, limit: 30 }) : [...scoped].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
   }, [entries, scopeFilter, search]);
 
-  const startCreate = () => setDraft({ scope: projectId ? 'project' : 'global', kind: 'setting', title: '', content: '', tags: '', pinned: false });
+  const startCreate = () => setDraft({ scope: projectId ? 'project' : 'global', kind: resolvedKinds[0].id, title: '', content: '', tags: '', pinned: false });
   const startEdit = (entry: MemoryEntry) => setDraft({ id: entry.id, scope: entry.scope, kind: entry.kind, title: entry.title ?? '', content: entry.content, tags: (entry.tags ?? []).join(', '), pinned: entry.pinned });
 
   const save = () => run(async () => {
     if (!draft) return;
     const previous = entries.find(entry => entry.id === draft.id);
+    if (!resolvedKinds.some(kind => kind.id === draft.kind) && previous?.kind !== draft.kind) {
+      throw new Error(label('无效的记忆类型', 'Invalid memory kind'));
+    }
     if (!previous && entries.filter(entry => entry.scope === draft.scope).length >= MAX_MEMORIES_PER_SCOPE) {
       throw new Error(label(`每个范围最多 ${MAX_MEMORIES_PER_SCOPE} 条记忆，请先删除过时记忆`, `Each scope holds at most ${MAX_MEMORIES_PER_SCOPE} memories. Delete outdated ones first.`));
     }
@@ -152,8 +157,9 @@ export default function MemorySettings({ store, projectId, english, projectLabel
             </div>
             <div className="space-y-1">
               <label htmlFor={`${formId}-kind`} className="text-[11px] font-semibold text-slate-400">{label('类型', 'Kind')}</label>
-              <select id={`${formId}-kind`} className={input} value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value as MemoryKind })}>
-                {MEMORY_KINDS.map(kind => <option key={kind} value={kind}>{KIND_LABELS[kind][english ? 1 : 0]}</option>)}
+              <select id={`${formId}-kind`} className={input} value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value })}>
+                {!resolvedKinds.some(kind => kind.id === draft.kind) && <option value={draft.kind}>{draft.kind}</option>}
+                {resolvedKinds.map(kind => <option key={kind.id} value={kind.id}>{kindLabel(kind.id)}</option>)}
               </select>
             </div>
           </div>
@@ -197,7 +203,7 @@ export default function MemorySettings({ store, projectId, english, projectLabel
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
                   <span className="px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300">{scopeLabel(entry.scope)}</span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300">{KIND_LABELS[entry.kind][english ? 1 : 0]}</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300">{kindLabel(entry.kind)}</span>
                   {entry.pinned && <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300">{label('置顶', 'Pinned')}</span>}
                   {entry.source === 'ai' && <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300">AI</span>}
                 </div>

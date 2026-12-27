@@ -5,7 +5,7 @@ import { imageCapabilities, imageModelToolId } from './image-generation/index';
 import { normalizeAiFeatures, type AiFeatures } from './features';
 import { backgroundRemovalDefinition } from './background-removal/tool';
 import { askQuestionsDefinition } from './askQuestions';
-import { memoryToolDefinitions } from './memory';
+import { createMemoryToolDefinitions, type MemoryKindDefinition } from './memory';
 import { extendImageToolDefinition, type ImageToolExtensions } from './imageToolHost';
 import { normalizeLocalFonts } from './fonts';
 
@@ -57,6 +57,7 @@ export function builtInToolDefinitions(options: {
   imageExtensions?: ImageToolExtensions;
   askQuestionsHandler?: boolean;
   memoryStore?: boolean;
+  memoryKinds?: readonly MemoryKindDefinition[];
 } = {}): BuiltInToolDefinition[] {
   const features = normalizeAiFeatures(options.features);
   const skills = features.skills ? options.skills ?? [] : [];
@@ -76,6 +77,6 @@ export function builtInToolDefinitions(options: {
       ? imageToolDefinitions(options.imageModels).map(definition => definition.name === 'generate_image'
         ? extendImageToolDefinition(definition, options.imageExtensions?.generate_image) : definition) : []),
     ...(features.askQuestions && options.askQuestionsHandler !== false ? [askQuestionsDefinition] : []),
-    ...(features.memory && options.memoryStore !== false ? memoryToolDefinitions : [])
+    ...(features.memory && options.memoryStore !== false ? createMemoryToolDefinitions(options.memoryKinds) : [])
   ];
 }

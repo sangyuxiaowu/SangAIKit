@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { createBuiltInTools } from './builtInTools';
 import { DEFAULT_AI_FEATURES } from './features';
 import { createEndpoint } from './modelConfig';
-import { createMemoryStore, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, normalizeMemoryEntry, parseMemoryImport, searchMemories, summarizeSessionToMemory, type MemoryOptions } from './memory';
+import { createMemoryStore, createMemoryToolDefinitions, executeMemoryTool, exportMemories, listVisibleMemories, loadMemoryPrompt, memoryPrompt, memoryToolDefinitions, normalizeMemoryEntry, parseMemoryImport, searchMemories, summarizeSessionToMemory, type MemoryKindDefinition, type MemoryOptions } from './memory';
 import { listAvailableTools } from './toolRegistry';
 import type { AiConfig } from './settingsTypes';
 
@@ -105,6 +105,96 @@ test('exports and imports atomically', () => {
   expect(parseMemoryImport(exportMemories(entries)).map(entry => entry.content)).toEqual(['a', 'b']);
   expect(() => parseMemoryImport(JSON.stringify({ memories: [{ content: 'ok' }, { content: '' }] }))).toThrow();
   expect(() => parseMemoryImport('not json')).toThrow();
+});
+
+test('supports general kinds across tools and export', async () => {
+  const store = createMemoryStore();
+  const options = { store };
+  for (const kind of ['fact', 'decision', 'task']) {
+    await run(options, 'memory_save', { content: `记忆 ${kind}`, kind });
+    expect((await run(options, 'memory_search', { kind })).memories[0].kind).toBe(kind);
+  }
+  expect(parseMemoryImport(exportMemories(await store.list())).map(entry => entry.kind)).toEqual(['fact', 'decision', 'task']);
+  for (const tool of memoryToolDefinitions.filter(item => item.name !== 'memory_delete')) {
+    const properties = tool.parameters.properties;
+    if (!properties || typeof properties !== 'object' || !('kind' in properties)) throw new Error('Missing kind schema');
+    const kind = properties.kind;
+    if (!kind || typeof kind !== 'object' || !('enum' in kind) || !Array.isArray(kind.enum)) throw new Error('Missing kind enum');
+    expect(kind.enum).toContain('fact');
+    expect(kind.enum).toContain('decision');
+    expect(kind.enum).toContain('task');
+    expect(kind.enum).not.toContain('foreshadowing');
+  }
+});
+
+test('host kinds drive tool schemas, validation, extraction and stored entries', async () => {
+  const kinds: MemoryKindDefinition[] = [
+    { id: 'character', label: { zh: '人物', en: 'Character' }, description: '人物档案' },
+    { id: 'plot', label: { zh: '情节' }, description: '情节发展' }
+  ];
+  const store = createMemoryStore();
+  const memory = { store, kinds, projectId: 'p' };
+  const tools = createBuiltInTools({ config: sampleConfig(), features: { memory: true }, memory }).tools;
+  for (const name of ['memory_search', 'memory_save']) {
+    const schema = JSON.stringify(tools.find(tool => tool.name === name)?.parameters);
+    expect(schema).toContain('"enum":["character","plot"]');
+    expect(schema).toContain('人物档案');
+    expect(schema).not.toContain('"fact"');
+  }
+  const save = tools.find(tool => tool.name === 'memory_save')!;
+  await save.execute({ content: '人物甲', kind: 'character' }, signal);
+  const defaulted = await run(memory, 'memory_save', { content: '人物乙' });
+  expect(defaulted.memory.kind).toBe('character');
+  expect((await run(memory, 'memory_search', { kind: 'character' })).memories).toHaveLength(2);
+  let searchKind: string | undefined;
+  const searchStore = { ...store, search: async (query: { kind?: string }) => { searchKind = query.kind; return store.list(); } };
+  await run({ ...memory, store: searchStore }, 'memory_search', { kind: 'plot' });
+  expect(searchKind).toBe('plot');
+  await expect(run(memory, 'memory_save', { content: '不允许', kind: 'fact' })).rejects.toThrow('kind');
+  await expect(run(memory, 'memory_search', { kind: 'fact' })).rejects.toThrow('kind');
+  expect(parseMemoryImport(exportMemories(await store.list())).map(entry => entry.kind)).toEqual(['character', 'character']);
+
+  let prompt = '';
+  const result = await summarizeSessionToMemory(memory, {
+    messages: [{ role: 'user', content: '增加情节' }],
+    generate: async text => { prompt = text; return '[{"content":"新情节","kind":"plot"}]'; }
+  }, signal);
+  expect(prompt).toContain('character：人物档案');
+  expect(prompt).toContain('plot：情节发展');
+  expect(result.saved[0].kind).toBe('plot');
+});
+
+test('rejects invalid kind configuration and preserves stored kinds after configuration changes', async () => {
+  const kind = { id: 'old', label: { zh: '旧类型' }, description: '旧类型说明' };
+  expect(() => createMemoryToolDefinitions([])).toThrow('non-empty');
+  expect(() => createMemoryToolDefinitions([kind, kind])).toThrow('duplicate');
+  expect(() => createMemoryToolDefinitions([{ ...kind, id: 'invalid kind' }])).toThrow('kind');
+  expect(() => createMemoryToolDefinitions([{ ...kind, id: 'a'.repeat(65) }])).toThrow('kind');
+  expect(createMemoryToolDefinitions([{ ...kind, id: 'a'.repeat(64) }])).toHaveLength(3);
+  expect(() => createMemoryToolDefinitions([{ ...kind, description: '' }])).toThrow('kind');
+  const store = createMemoryStore([normalizeMemoryEntry({ id: 'old-entry', content: '旧内容', kind: 'old' })]);
+  const options = { store, kinds: [{ id: 'new', label: { zh: '新类型' }, description: '新类型说明' }] };
+  expect((await run(options, 'memory_search', {})).memories[0].kind).toBe('old');
+  expect((await run(options, 'memory_save', { id: 'old-entry', content: '更新内容' })).memory.kind).toBe('old');
+  expect((await run(options, 'memory_save', { id: 'old-entry', content: '更新类型', kind: 'new' })).memory.kind).toBe('new');
+  expect(() => normalizeMemoryEntry({ content: '无效', kind: 'bad kind' })).toThrow('kind');
+});
+
+test('extraction uses general categories and only allows global scope without a project', async () => {
+  const store = createMemoryStore();
+  const prompts: string[] = [];
+  const extract = (projectId?: string) => summarizeSessionToMemory({ store, projectId }, {
+    messages: [{ role: 'user', content: '记住项目决策' }],
+    generate: async prompt => { prompts.push(prompt); return '[{"content":"使用现有接口","kind":"decision","scope":"global"}]'; }
+  }, signal);
+  expect((await extract()).saved[0].kind).toBe('decision');
+  await extract('project-a');
+  expect(prompts[0]).toContain('"scope":"global"');
+  expect(prompts[0]).toContain('当前没有项目');
+  expect(prompts[1]).toContain('"scope":"global|project"');
+  expect(prompts.join('\n')).not.toContain('foreshadowing');
+  expect(prompts.join('\n')).not.toContain('作品');
+  expect(memoryPrompt([])).not.toContain('伏笔');
 });
 
 test('summarizeSessionToMemory validates model output and reuses save rules', async () => {

@@ -100,7 +100,7 @@ export const BUILT_IN_TOOL_UI_DESCRIPTIONS: Readonly<Record<string, [string, str
   generate_image: ['根据提示词或参考图生成新图片并保存到会话画廊', 'Generate or edit images from prompts or reference images'],
   ask_questions: ['向用户发起单题或多题交互式提问，支持预设选项与自定义回复', 'Ask the user one or more interactive questions with options and custom replies'],
   memory_search: ['检索已保存的全局与项目长期记忆', 'Search saved global and project memories'],
-  memory_save: ['保存或更新长期记忆，如设定、事件、伏笔与偏好', 'Save or update memories such as settings, events and preferences'],
+  memory_save: ['保存或更新长期记忆，如事实、偏好与决策', 'Save or update memories such as facts, preferences and decisions'],
   memory_delete: ['删除过时或错误的长期记忆', 'Delete outdated or incorrect memories']
 };
 
