@@ -113,6 +113,24 @@ const runner: AssistantRunner = async (messages, events) => {
 
 在这种模式下，建议由后端负责身份鉴权、系统提示词与工具策略；将生图作为后端工具执行，不在浏览器中保存供应商密钥或调用供应商生图端点。自定义 `AssistantRunner` 应将流式文本、工具状态和用量等事件转发到对应的 `events` 回调；请求失败时抛出错误，并把 `events.signal` 传给请求以支持停止生成。上传图片应按宿主的鉴权策略传给后端，避免把敏感配置放在组件 props 或浏览器存储中。`showSettingsButton` 默认为 `true`，可按接入模式单独关闭，便于其他接入方式继续使用设置界面。
 
+### 无面板的一次性交互
+
+宿主希望把 AI 结果直接渲染在自己的界面时，可调用 `runAssistantTask`，复用宿主的 `AssistantRunner` 与注册工具；它返回最终文本，`onText` 可选用于流式更新宿主 UI：
+
+```ts
+import { runAssistantTask } from 'sang-ai-kit';
+
+const text = await runAssistantTask({
+  runner,
+  prompt: '把这段内容归纳成一句话',
+  systemPrompt: '只返回一句简洁的中文摘要。',
+  enabledTools: ['read_current_document'],
+  onText: chunk => setSummary(current => current + chunk)
+});
+```
+
+默认不读写历史，且默认禁用全部工具。若设置 `recordInHistory: true`，还须提供 `storage` 和目标 `sessionId`；成功后会把用户输入和助手回复追加到该会话，已有响应历史会作为本次上下文。若 runner 使用供应商的响应项历史，应调用 `events.onHistory` 回传更新后的历史，供后续交互继续使用。`systemPrompt` 和 `enabledTools` 只覆盖本次调用，不修改会话设置；失败或取消的调用不会写入对话历史。通过同一个 `storage` 发起的历史记录任务会依次执行；避免与同一存储上的活动 `useAssistant` 会话并发写入，因为它维护自己的内存快照。工具白名单由调用传给 `runner`，runner 必须实际执行白名单校验；无面板调用不支持需要用户现场回答的 `ask_questions` 工具。
+
 ---
 
 ## 自定义会话控制器

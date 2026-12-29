@@ -12,6 +12,7 @@ import DemoColorMatting from './DemoColorMatting';
 import DemoRequestInspector, { redactRequestSnapshot } from './DemoRequestInspector';
 import DemoCapabilityLab, { DEFAULT_HARNESS_SETTINGS, type DemoHarnessSettings, type DemoPlaceholderValues } from './DemoCapabilityLab';
 import DemoDocsView, { DOC_CHAPTERS } from './DemoDocsView';
+import DemoHeadlessTasks from './DemoHeadlessTasks';
 import { THEME_PALETTES, buildThemeStyleVariables, getPaletteById, type PaletteId } from './palettes';
 import './demo.css';
 
@@ -113,7 +114,7 @@ const DEMO_COMPOSER_QUICK_PROMPTS = [
   { label: '设定一致性核查', text: '请检查当前草稿是否与{{故事介绍}}及{{角色:张三}}的人物动机存在矛盾。' }
 ];
 
-type DemoSectionId = 'workspace' | 'workflow' | 'simulator' | 'appearance' | 'integration' | 'matting' | 'docs';
+type DemoSectionId = 'workspace' | 'workflow' | 'simulator' | 'appearance' | 'integration' | 'headless' | 'matting' | 'docs';
 
 const DEMO_NAV_SECTIONS: Array<{
   id: DemoSectionId;
@@ -127,6 +128,7 @@ const DEMO_NAV_SECTIONS: Array<{
   { id: 'simulator', shortLabel: '模拟排队', title: '本地模拟与排队发送演练', eyebrow: 'SIMULATOR / STREAMING & MESSAGE QUEUE', icon: Sparkles },
   { id: 'appearance', shortLabel: '外观浮窗', title: '主题色盘、多语言与浮窗', eyebrow: 'APPEARANCE / THEME, LOCALE & FLOATING PANEL', icon: Palette },
   { id: 'integration', shortLabel: '接入插槽', title: '功能开关、插槽与画廊联动', eyebrow: 'INTEGRATION / FEATURES, SLOTS & GALLERY', icon: Sliders },
+  { id: 'headless', shortLabel: '无头任务', title: '宿主 UI 与无头交互', eyebrow: 'HEADLESS / HOST-OWNED UI TASKS', icon: Wand2 },
   { id: 'matting', shortLabel: '本地抠图', title: '色彩抠图与背景去除', eyebrow: 'VISION / LOCAL BACKGROUND REMOVAL', icon: Scissors },
   { id: 'docs', shortLabel: '帮助文档', title: '接入与开发文档', eyebrow: 'DOCUMENTATION / GUIDES & API', icon: BookOpen }
 ];
@@ -140,6 +142,7 @@ function Demo() {
   const [paletteId, setPaletteId] = useState<PaletteId>(initialVisual.paletteId);
   const [customAccent, setCustomAccent] = useState<string | null>(initialVisual.customAccent);
   const [open, setOpen] = useState(true);
+  const [showSettingsButton, setShowSettingsButton] = useState(true);
   const [features, setFeatures] = useState(initialFeatures);
   const [harness, setHarness] = useState<DemoHarnessSettings>(initialHarnessState);
   const [windowSeed, setWindowSeed] = useState(0);
@@ -321,6 +324,7 @@ function Demo() {
 
   const selectSection = (section: DemoSectionId) => {
     setActiveSection(section);
+    if (section === 'headless') setOpen(false);
     scrollContainerRef.current?.scrollTo({ top: 0 });
   };
 
@@ -737,6 +741,14 @@ function Demo() {
                 </>
               )}
 
+              {activeSection === 'headless' && (
+                <DemoHeadlessTasks
+                  tools={hostTools}
+                  showSettingsButton={showSettingsButton}
+                  onShowSettingsButtonChange={setShowSettingsButton}
+                />
+              )}
+
               {activeSection === 'matting' && (
                 features.backgroundRemoval ? (
                   <DemoColorMatting />
@@ -810,6 +822,7 @@ function Demo() {
       }}
       availableTools={availableTools}
       showHeaderToolPicker={harness.showHeaderToolPicker ? undefined : false}
+      showSettingsButton={showSettingsButton}
       composerRef={composerRef}
       renderComposerToolbar={
         harness.showComposerToolbar

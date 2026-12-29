@@ -28,6 +28,8 @@ export { ALL_REASONING_EFFORTS, DEFAULT_SETTINGS, createEndpoint, createModel, n
 export type { ReasoningEffort } from './modelConfig';
 export { useAssistant } from './useAssistant';
 export { createKeyBackupCodec, generateEncryptionKey } from './encryption';
+export { runAssistantTask } from './assistantTask';
+export type { RunAssistantTaskOptions } from './assistantTask';
 export { ConfigDecryptionError, createAiConfigStore } from './configStore';
 export { createBrowserAiStore } from './browserAiStore';
 export type { StoredChatSession, ChatUiState, EncryptedSecret } from './configStore';
