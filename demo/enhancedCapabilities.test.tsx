@@ -77,6 +77,72 @@ function createTestConfig(): AiConfig {
   };
 }
 
+it('hides every settings entry point and the settings panel when disabled', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const send = vi.fn(async () => { throw new Error('Request failed'); });
+  const controller: AssistantController = {
+    entries: [], sessions: [], activeSessionId: null, busy: false, loading: false, saving: false,
+    loadError: '', keyError: true, configError: '', executionError: null, confirmation: null,
+    send, stop: () => {}, newSession: async () => {},
+    selectSession: async () => {}, renameSession: async () => {}, deleteSession: async () => {},
+    reloadConfig: async () => {}, clearExecutionError: () => {}, retry: async () => {}, regenerate: async () => {}
+  };
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  let composer: ComposerController | null = null;
+  const assistantProps = {
+    assistant: controller,
+    floating: createFakeFloating(),
+    language: 'en' as const,
+    open: true,
+    title: 'Assistant',
+    emptyTitle: 'Ready',
+    emptyDescription: 'Ask',
+    quickSnippets: [],
+    active: { model: { supportsVision: false } },
+    loadImage: async () => null,
+    createImageUpload: async () => { throw new Error('unused'); },
+    imageModelForTool: () => undefined,
+    sumUsage: () => undefined,
+    renderMarkdown: (content: string) => content,
+    renderUsage: () => null,
+    renderModelControls: () => null,
+    renderSettings: () => <div data-testid="settings-panel" />,
+    composerRef: (current: ComposerController | null) => { composer = current; }
+  };
+  try {
+    await act(async () => {
+      root.render(<AiAssistant {...assistantProps} />);
+    });
+
+    const settingsButton = host.querySelector<HTMLButtonElement>('[aria-label="AI Settings Center"]');
+    expect(settingsButton).not.toBeNull();
+    await act(async () => settingsButton!.click());
+    expect(host.querySelector('[data-testid="settings-panel"]')).not.toBeNull();
+
+    await act(async () => {
+      root.render(<AiAssistant {...assistantProps} showSettingsButton={false} />);
+    });
+    expect(host.querySelector('[aria-label="AI Settings Center"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Manage Encryption Key"]')).toBeNull();
+    expect(host.querySelector('[data-testid="settings-panel"]')).toBeNull();
+    expect(host.textContent).toContain('AI service configuration error. Contact your administrator.');
+
+    expect(composer).not.toBeNull();
+    await act(async () => {
+      composer!.submit('hello');
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain('Request failed');
+    expect(host.querySelector('[aria-label="Go to Settings"]')).toBeNull();
+    expect(host.textContent).not.toContain('Go to Settings');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('starts host-configured sessions with system prompt visibility, initial prompt, and live adjustable host + built-in tools', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const requests: Record<string, unknown>[] = [];

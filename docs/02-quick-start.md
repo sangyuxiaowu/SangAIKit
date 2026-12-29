@@ -101,6 +101,18 @@ const runner: AssistantRunner = async (messages, events) => {
 
 `AiAssistant` 不读取或强制要求前端 API Key；`active` 只需提供模型视觉能力。后端代理自行处理鉴权；提交前 `assistant.send` 拒绝时界面显示错误并恢复草稿，提交后的执行错误由控制器报告。使用 `createResponsesSender` 直连时，省略或留空 `apiKey` 不会发送 `Authorization`；需要认证的服务仍须提供有效凭据。
 
+若模型、系统提示词与生图服务均由宿主后端管理，可隐藏组件内的设置入口，并隐藏模型选择控件：
+
+```tsx
+<AiAssistant
+  {...assistantViewProps}
+  showSettingsButton={false}
+  renderModelControls={() => null}
+/>
+```
+
+在这种模式下，建议由后端负责身份鉴权、系统提示词与工具策略；将生图作为后端工具执行，不在浏览器中保存供应商密钥或调用供应商生图端点。自定义 `AssistantRunner` 应将流式文本、工具状态和用量等事件转发到对应的 `events` 回调；请求失败时抛出错误，并把 `events.signal` 传给请求以支持停止生成。上传图片应按宿主的鉴权策略传给后端，避免把敏感配置放在组件 props 或浏览器存储中。`showSettingsButton` 默认为 `true`，可按接入模式单独关闭，便于其他接入方式继续使用设置界面。
+
 ---
 
 ## 自定义会话控制器

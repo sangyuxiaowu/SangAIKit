@@ -234,6 +234,8 @@ export interface AssistantViewProps {
   availableTools?: ToolDescriptor[];
   /** Whether to show the built-in tool picker button in the top-right header (defaults to features.sessionToolPicker) */
   showHeaderToolPicker?: boolean;
+  /** Whether to show settings entry points and the settings panel (defaults to true) */
+  showSettingsButton?: boolean;
   /** Custom toolbar slot rendered above the composer input box with full input control */
   renderComposerToolbar?: (composer: ComposerController) => ReactNode;
   /** Optional ref or callback exposing ComposerController to host controls outside the panel */

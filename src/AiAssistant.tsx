@@ -86,7 +86,7 @@ function groupAssistantActivity(items: ActivityItem[]): ActivityRenderBlock[] {
 
 export default function AiAssistant({
   assistant, floating, language, theme = 'dark', title, emptyTitle, emptyDescription, contextTitle, contextMeta, imageInsertAction, classifyGalleryImage,
-  quickSnippets, features: featureSettings, onFork, active, imageToolsEnabled, maxImageAttachments = 4, toolLabels = {}, availableTools, showHeaderToolPicker, renderComposerToolbar, composerRef,
+  quickSnippets, features: featureSettings, onFork, active, imageToolsEnabled, maxImageAttachments = 4, toolLabels = {}, availableTools, showHeaderToolPicker, showSettingsButton = true, renderComposerToolbar, composerRef,
   loadImage, createImageUpload, imageModelForTool,
   sumUsage, renderMarkdown, renderUsage, renderModelControls, renderSettings,
   open: propOpen,
@@ -715,20 +715,22 @@ export default function AiAssistant({
                 >
                   <History size={16} />
                 </button>
-                <button
-                  type="button"
-                  className="cf-ai-icon"
-                  disabled={assistant.busy || assistant.loading || assistant.saving}
-                  onClick={() => {
-                    setInputAlert(null);
-                    setSecurityRequested(assistant.keyError);
-                    setSettings(true);
-                  }}
-                  title={label('AI 配置中心', 'AI Settings Center')}
-                  aria-label={label('AI 配置中心', 'AI Settings Center')}
-                >
-                  <Settings size={16} />
-                </button>
+                {showSettingsButton && (
+                  <button
+                    type="button"
+                    className="cf-ai-icon"
+                    disabled={assistant.busy || assistant.loading || assistant.saving}
+                    onClick={() => {
+                      setInputAlert(null);
+                      setSecurityRequested(assistant.keyError);
+                      setSettings(true);
+                    }}
+                    title={label('AI 配置中心', 'AI Settings Center')}
+                    aria-label={label('AI 配置中心', 'AI Settings Center')}
+                  >
+                    <Settings size={16} />
+                  </button>
+                )}
               </>
             )}
             <button
@@ -759,9 +761,13 @@ export default function AiAssistant({
         {!floating.minimized && (
           <>
             {assistant.keyError && <div className="cf-ai-config-error" role="alert">
-              <span>{label('API Key 无法解锁。请导入对应密钥，或重新生成后填写 API Key。', 'API keys are locked. Import the matching key, or regenerate and re-enter API keys.')}</span>
-              <button type="button" className="cf-ai-icon" onClick={() => { setSecurityRequested(true); setSettings(true); }}
-                title={label('管理密钥', 'Manage Encryption Key')} aria-label={label('管理密钥', 'Manage Encryption Key')}><Settings size={16} /></button>
+              <span>{showSettingsButton
+                ? label('API Key 无法解锁。请导入对应密钥，或重新生成后填写 API Key。', 'API keys are locked. Import the matching key, or regenerate and re-enter API keys.')
+                : label('AI 服务配置异常，请联系应用管理员。', 'AI service configuration error. Contact your administrator.')}</span>
+              {showSettingsButton && (
+                <button type="button" className="cf-ai-icon" onClick={() => { setSecurityRequested(true); setSettings(true); }}
+                  title={label('管理密钥', 'Manage Encryption Key')} aria-label={label('管理密钥', 'Manage Encryption Key')}><Settings size={16} /></button>
+              )}
             </div>}
             {(assistant.loadError || assistant.configError) && (
               <div className="cf-ai-config-error" role="alert">
@@ -1563,17 +1569,19 @@ export default function AiAssistant({
                   <span className="truncate">{inputAlert}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInputAlert(null);
-                      setSettings(true);
-                    }}
-                    className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1 shadow-sm"
-                  >
-                    <Settings size={13} />
-                    <span>{label('前往设置', 'Go to Settings')}</span>
-                  </button>
+                  {showSettingsButton && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInputAlert(null);
+                        setSettings(true);
+                      }}
+                      className="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1 shadow-sm"
+                    >
+                      <Settings size={13} />
+                      <span>{label('前往设置', 'Go to Settings')}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setInputAlert(null)}
@@ -1944,7 +1952,7 @@ export default function AiAssistant({
       </aside>
 
       {/* AI 助手配置中心模态弹窗 (Image 2 样式) */}
-      {settings && renderSettings(() => setSettings(false), securityRequested || assistant.keyError)}
+      {showSettingsButton && settings && renderSettings(() => setSettings(false), securityRequested || assistant.keyError)}
       {selectedImage && createPortal(
         <div
           className="sang-ai-portal fixed inset-0 z-[240] flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm"
