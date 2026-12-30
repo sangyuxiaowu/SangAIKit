@@ -711,7 +711,7 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
                   onChange={checked => { void save({ autoConversationTitle: checked }); }}
                   label={label('自动生成会话标题', 'Automatically generate conversation titles')} />
                 <p className="text-xs text-slate-400">
-                  {label('首轮对话后生成标题。部分模型会额外请求并产生费用；对话内容会再次发送。', 'Generate a title after the first turn. Some models require an extra request and incur costs; conversation content is sent again.')}
+                  {label('首轮对话后生成标题。部分模型会额外请求并产生费用。', 'Generate a title after the first turn. Some models require an extra request and incur costs.')}
                 </p>
               </section>
             )}
