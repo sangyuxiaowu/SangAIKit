@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Download, Pencil, Pin, PinOff, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { useSettingsDraft } from './settingsDraft';
 import {
   MAX_MEMORIES_PER_SCOPE, MAX_MEMORY_CONTENT, exportMemories, listVisibleMemories, normalizeMemoryEntry, parseMemoryImport, resolveMemoryKinds, searchMemories,
   type MemoryEntry, type MemoryKind, type MemoryKindDefinition, type MemoryScope, type MemoryStore
@@ -35,6 +36,8 @@ export default function MemorySettings({ store, projectId, english, projectLabel
   const [scopeFilter, setScopeFilter] = useState<'all' | MemoryScope>('all');
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
+  const initialDraft = useRef<Draft | null>(null);
+  useSettingsDraft(draft !== null && JSON.stringify(draft) !== JSON.stringify(initialDraft.current));
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState('');
@@ -63,8 +66,9 @@ export default function MemorySettings({ store, projectId, english, projectLabel
     return search.trim() ? searchMemories(scoped, { query: search, limit: 30 }) : [...scoped].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
   }, [entries, scopeFilter, search]);
 
-  const startCreate = () => setDraft({ scope: projectId ? 'project' : 'global', kind: resolvedKinds[0].id, title: '', content: '', tags: '', pinned: false });
-  const startEdit = (entry: MemoryEntry) => setDraft({ id: entry.id, scope: entry.scope, kind: entry.kind, title: entry.title ?? '', content: entry.content, tags: (entry.tags ?? []).join(', '), pinned: entry.pinned });
+  const start = (next: Draft) => { initialDraft.current = next; setDraft(next); };
+  const startCreate = () => start({ scope: projectId ? 'project' : 'global', kind: resolvedKinds[0].id, title: '', content: '', tags: '', pinned: false });
+  const startEdit = (entry: MemoryEntry) => start({ id: entry.id, scope: entry.scope, kind: entry.kind, title: entry.title ?? '', content: entry.content, tags: (entry.tags ?? []).join(', '), pinned: entry.pinned });
 
   const save = () => run(async () => {
     if (!draft) return;

@@ -352,7 +352,7 @@ function Demo() {
 
   const floating = useFloatingPanel(activeFloatingStore);
   const active = resolveSelection(config);
-  const configure = async (value: AiConfig) => { const normalized = normalizeConfig(value); configRef.current = normalized; setConfig(normalized); await configStore.saveConfig(normalized); };
+  const configure = async (value: AiConfig) => { const normalized = normalizeConfig(value); await configStore.saveConfig(normalized); configRef.current = normalized; setConfig(normalized); };
   const updateFeatures = (value: AiFeatures) => {
     setFeatures(value);
     try { localStorage.setItem(integrationStorageKey, JSON.stringify(value)); } catch { /* Keep this demo setting for the current page load. */ }

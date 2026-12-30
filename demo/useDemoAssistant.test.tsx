@@ -548,7 +548,7 @@ it('keeps settings thinking switches and the current model state in sync', async
     await act(async () => { defaultSwitch().click(); });
     expect(defaultSwitch().getAttribute('aria-checked')).toBe('false');
     await act(async () => { defaultSwitch().click(); });
-    await act(async () => { host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(); });
+    await act(async () => { await vi.waitFor(() => expect(onSave).toHaveBeenCalled()); });
     expect(onSave).toHaveBeenCalledOnce();
     expect(onSave.mock.calls[0][0].endpoints[0].models[0]).toMatchObject({
       thinkingAvailable: true, thinkingEnabled: true, defaultThinkingEnabled: true, reasoningEffort: 'medium'

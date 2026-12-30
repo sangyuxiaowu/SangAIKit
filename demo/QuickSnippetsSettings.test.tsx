@@ -82,9 +82,13 @@ it('keeps automatic conversation titles disabled by default and saves the switch
   act(() => otherTab.click());
   const toggle = view.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="自动生成会话标题"]')!;
   expect(toggle.getAttribute('aria-checked')).toBe('false');
-  act(() => toggle.click());
-  await act(async () => view.container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  await act(async () => toggle.click());
   expect(view.onSave.mock.calls[0][0]).toMatchObject({ autoConversationTitle: true });
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  view.onSave.mockRejectedValueOnce(new Error('写入失败'));
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(view.container.textContent).toContain('写入失败');
 });
 
 it('renders legacy strings and QuickSnippet objects, deduplicates recommended snippets by label, and saves defaults cleanly', async () => {
@@ -110,7 +114,7 @@ it('renders legacy strings and QuickSnippet objects, deduplicates recommended sn
   expect(recDuplicateObj.disabled).toBe(true);
   expect(recNew.disabled).toBe(false);
 
-  act(() => recNew.click());
+  await act(async () => recNew.click());
 
   const labelInput = view.container.querySelector<HTMLInputElement>('#new-snippet-label')!;
   const textInput = view.container.querySelector<HTMLTextAreaElement>('#new-snippet-text')!;
@@ -118,19 +122,16 @@ it('renders legacy strings and QuickSnippet objects, deduplicates recommended sn
     .find(btn => btn.textContent?.includes('添加短语'))!;
 
   act(() => setFieldValue(labelInput, '润色表达'));
-  act(() => addButton.click());
+  await act(async () => addButton.click());
 
   const sendSwitch = view.container.querySelector<HTMLButtonElement>('#new-snippet-send-immediately')!;
   act(() => setFieldValue(labelInput, '生成提纲'));
   act(() => setFieldValue(textInput, '第一行要求\n第二行要求'));
   act(() => sendSwitch.click());
-  act(() => addButton.click());
+  await act(async () => addButton.click());
 
-  const saveButton = view.container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  await act(async () => saveButton.click());
-
-  expect(view.onSave).toHaveBeenCalledTimes(1);
-  const saved = view.onSave.mock.calls[0][0] as AiConfig;
+  expect(view.onSave).toHaveBeenCalledTimes(3);
+  const saved = view.onSave.mock.calls[2][0] as AiConfig;
   expect(saved.quickSnippets).toEqual([
     '整理思路',
     { label: '代码审查', text: '请逐行审查：\n1. 正确性\n2. 边界条件', sendImmediately: true },
@@ -158,7 +159,7 @@ it('edits legacy and object snippets, omits text when cleared so label updates s
   act(() => setFieldValue(firstLabel, '重命名后的短语'));
   const saveEditButton = [...view.container.querySelectorAll<HTMLButtonElement>('button')]
     .find(btn => btn.textContent?.includes('保存修改'))!;
-  act(() => saveEditButton.click());
+  await act(async () => saveEditButton.click());
 
   act(() => editButtons()[1].click());
   const secondLabel = view.container.querySelector<HTMLInputElement>('#edit-snippet-label-1')!;
@@ -171,11 +172,10 @@ it('edits legacy and object snippets, omits text when cleared so label updates s
   act(() => setFieldValue(secondText, '   '));
   act(() => secondSend.click());
 
-  const submitButton = view.container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  await act(async () => submitButton.click());
+  await act(async () => [...view.container.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.includes('保存修改'))!.click());
 
-  expect(view.onSave).toHaveBeenCalledTimes(1);
-  const saved = view.onSave.mock.calls[0][0] as AiConfig;
+  expect(view.onSave).toHaveBeenCalledTimes(2);
+  const saved = view.onSave.mock.calls[1][0] as AiConfig;
   expect(saved.quickSnippets).toEqual([
     { label: '重命名后的短语' },
     { label: '改名后跟随显示文本' }
@@ -200,15 +200,55 @@ it('blocks saving with localized error when editing snippet label is cleared, an
   expect(view.container.querySelector<HTMLInputElement>('#edit-snippet-label-0')!.value).toBe('修改中的第一条');
   expect(view.container.querySelector('#edit-snippet-label-1')).toBeNull();
 
-  // Clear label and click bottom Save -> must block save and show localized error
+  // Keyboard save must validate the same field as the row button.
   act(() => setFieldValue(firstLabel, '   '));
-  const submitButton = view.container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  await act(async () => submitButton.click());
+  await act(async () => { firstLabel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
 
   expect(view.onSave).not.toHaveBeenCalled();
   expect(view.onBack).not.toHaveBeenCalled();
   expect(view.container.textContent).toContain('正在编辑的快捷短语显示文本不能为空');
   expect(view.container.querySelector('#edit-snippet-label-0')).toBeTruthy();
+});
+
+it('flushes a pending model edit on close without losing a just-saved snippet', async () => {
+  const { container, onSave, onBack } = setup([]);
+  const click = (selector: string) => act(() => container.querySelector<HTMLButtonElement>(selector)!.click());
+  click('#ai-settings-tab-models');
+  const url = container.querySelector<HTMLInputElement>('input[type=url]')!;
+  const originalUrl = url.value;
+  act(() => setFieldValue(url, 'https://unsaved.example/v1'));
+  click('#ai-settings-tab-snippets');
+  act(() => setFieldValue(container.querySelector('#new-snippet-label')!, '独立保存'));
+  const add = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('添加短语'))!;
+  await act(async () => add.click());
+  expect(onSave.mock.calls[0][0]).toMatchObject({ quickSnippets: [{ label: '独立保存' }], endpoints: [{ endpoint: originalUrl }] });
+  await act(async () => container.querySelector<HTMLButtonElement>('footer button')!.click());
+  expect(onBack).toHaveBeenCalledOnce();
+  expect(onSave.mock.calls.at(-1)![0]).toMatchObject({ quickSnippets: [{ label: '独立保存' }], endpoints: [{ endpoint: 'https://unsaved.example/v1' }] });
+});
+
+it('debounces typing and preserves newer edits while a write is pending', async () => {
+  vi.useFakeTimers();
+  try {
+    const { container, onSave } = setup([]);
+    act(() => container.querySelector<HTMLButtonElement>('#ai-settings-tab-prompt')!.click());
+    const input = container.querySelector<HTMLTextAreaElement>('[role=tabpanel] textarea')!;
+    let finish!: () => void;
+    onSave.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    act(() => setFieldValue(input, 'first'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    act(() => setFieldValue(input, 'second'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(499); });
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(onSave.mock.calls[0][0].systemPrompt).toBe('second');
+    act(() => setFieldValue(input, 'third'));
+    await act(async () => finish());
+    expect(input.value).toBe('third');
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave.mock.calls[1][0].systemPrompt).toBe('third');
+  } finally { vi.useRealTimers(); }
 });
 
 it('displays localized error when copying a quick snippet fails', async () => {

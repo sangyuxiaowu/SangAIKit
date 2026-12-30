@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useId, useRef, useEffect, useLayoutEffect, useContext } from 'react';
 import { createPortal } from 'react-dom';
+import { useSettingsDraft } from './settingsDraft';
 import {
   BookOpen,
   Plus,
@@ -68,6 +69,9 @@ export default function SkillSettings({ skills = [], onChange, english, builtInS
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
   const savePending = useRef(false);
+  const original = editingIndex === null ? undefined : skills[editingIndex];
+  useSettingsDraft((isCreatingNew || editingIndex !== null) && (formName !== (original?.name ?? '') ||
+    formDesc !== (original?.description ?? '') || formContent !== (original?.content ?? '')));
 
   const label = (zh: string, en: string) => (english ? en : zh);
 

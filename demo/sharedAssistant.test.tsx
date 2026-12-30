@@ -175,7 +175,7 @@ it('allows a generic host to save settings without unrelated capability tabs', a
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, 'Updated');
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    await act(async () => { await vi.waitFor(() => expect(onSave).toHaveBeenCalled()); });
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ systemPrompt: 'Updated' }));
   } finally {
     await act(async () => root.unmount());
@@ -349,7 +349,7 @@ it('uses host features without saving them and permits zero limits', async () =>
       expect(field.min).toBe('0');
       await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '0'); field.dispatchEvent(new Event('input', { bubbles: true })); });
     }
-    await act(async () => { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    await act(async () => { await vi.waitFor(() => expect(onSave).toHaveBeenCalled()); });
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ maxToolRounds: 0, maxImageFailures: 0 }));
     expect(onSave.mock.calls[0][0]).not.toHaveProperty('features');
   } finally {

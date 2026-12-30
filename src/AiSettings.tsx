@@ -16,7 +16,6 @@ import {
   Plus,
   Send,
   RotateCcw,
-  Save,
   Sliders,
   Sparkles,
   Scissors,
@@ -30,11 +29,12 @@ import {
   Info,
   BrainCircuit
 } from 'lucide-react';
-import type { AiEndpointConfig, AiModelConfig, AiSkillConfig, EncryptionStatus, QuickSnippet, SettingsProps } from './settingsTypes';
+import type { AiConfig, AiEndpointConfig, AiModelConfig, EncryptionStatus, QuickSnippet, SettingsProps } from './settingsTypes';
 import type { ReasoningEffort } from './ModelControls';
 import { getSelectedReasoningEffort } from './ModelControls';
 import { ResolvedThemeContext, useResolvedTheme } from './useResolvedTheme';
 import { normalizeAiFeatures } from './features';
+import { SettingsDraftContext } from './settingsDraft';
 import BackgroundRemovalSettings from './background-removal/BackgroundRemovalSettings';
 import { testEndpointConnection } from './endpointConnection';
 import '../generated/sang-ai-utilities.css';
@@ -43,6 +43,22 @@ import './assistant.css';
 const ALL_REASONING_EFFORTS: ReasoningEffort[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 type QuickSnippetEntry = string | QuickSnippet;
+
+const sectionFields = {
+  models: ['endpoints', 'activeSelection'],
+  images: ['imageModels'],
+  prompt: ['systemPrompt', 'imageToolPrompt'],
+  other: ['maxToolRounds', 'maxImageFailures', 'askQuestionTimeoutSeconds', 'localFonts']
+} as const satisfies Record<string, readonly (keyof AiConfig)[]>;
+
+function pickFields(config: AiConfig, fields: readonly (keyof AiConfig)[]): Partial<AiConfig> {
+  return Object.fromEntries(fields.filter(field => field in config).map(field => [field, config[field]]));
+}
+
+function detachRemovedEndpoints(models: AiConfig['imageModels'], endpoints: AiEndpointConfig[]) {
+  return models?.map(model => model.endpointId && !endpoints.some(ep => ep.id === model.endpointId)
+    ? { ...model, endpointId: '', enabled: false } : model);
+}
 
 const normalizeQuickSnippetItem = (entry: QuickSnippetEntry): { label: string; text: string; sendImmediately: boolean } => {
   if (typeof entry === 'string') {
@@ -130,9 +146,19 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     maxToolRounds: DEFAULT_MAX_TOOL_ROUNDS, maxImageFailures: DEFAULT_MAX_IMAGE_FAILURES,
     askQuestionTimeoutSeconds: DEFAULT_ASK_QUESTION_TIMEOUT = 0 } = defaults;
   const resolvedTheme = useResolvedTheme(theme);
-  const [draft, setDraft] = useState(() => structuredClone(config));
+  const [draft, renderDraft] = useState(() => structuredClone(config));
+  const [committed, setCommitted] = useState(config);
+  const committedRef = useRef(config);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [memoryDirty, setMemoryDirty] = useState(false);
+  const [skillsDirty, setSkillsDirty] = useState(false);
+  const [savedMessage, setSavedMessage] = useState('');
   const draftRef = useRef(draft);
-  draftRef.current = draft;
+  const setDraft: React.Dispatch<React.SetStateAction<AiConfig>> = update => {
+    const next = typeof update === 'function' ? update(draftRef.current) : update;
+    draftRef.current = next;
+    renderDraft(next);
+  };
   const features = normalizeAiFeatures(featureSettings);
   const [showKeyMap, setShowKeyMap] = useState<Record<string, boolean>>({});
   const [expandedEndpoints, setExpandedEndpoints] = useState<Record<string, boolean>>(() => {
@@ -144,12 +170,16 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
   });
   const [tab, setTab] = useState<'models' | 'other' | 'images' | 'removal' | 'prompt' | 'skills' | 'memory' | 'snippets'>(initialSecurity ? 'other' : 'models');
   const [keyStatus, setKeyStatus] = useState<EncryptionStatus | null>(store.encryption ? null : 'ready');
+  const [returnTab, setReturnTab] = useState<typeof tab | null>(null);
   const [keyBusy, setKeyBusy] = useState(false);
   const [backupPending, setBackupPending] = useState(false);
   const tabsRef = useRef<HTMLDivElement>(null);
   const [newlyAddedEndpointId, setNewlyAddedEndpointId] = useState<string | null>(null);
   const endpointRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [saving, setSaving] = useState(false);
+  const writeQueue = useRef(Promise.resolve());
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [autoError, setAutoError] = useState('');
   const [error, setError] = useState('');
   const [testStatus, setTestStatus] = useState<string | null>(null);
   const [isTesting, setIsTesting] = useState(false);
@@ -236,9 +266,6 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     setDraft({
       ...draft,
       endpoints: nextEndpoints,
-      imageModels: draft.imageModels?.map(model =>
-        model.endpointId === endpointId ? { ...model, endpointId: '', enabled: false } : model
-      ),
       activeSelection: nextActiveSelection
     });
   };
@@ -369,13 +396,66 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     }
   };
 
-  const handleAddSnippet = () => {
+  const keyProblem = (endpoints: AiEndpointConfig[]) => {
+    if (keyStatus === 'locked') return label('已有 API Key 尚未解锁，请先导入匹配的加密密钥。', 'Import the matching encryption key to unlock existing API keys.');
+    if (keyStatus === null) return label('正在检查加密密钥；若无法完成，请查看密钥设置。', 'Checking encryption. See key settings if the check does not finish.');
+    if (keyStatus === 'missing' && endpoints.some(ep => ep.apiKey)) return label('保存 API Key 前，需要先创建或导入加密密钥。', 'Create or import an encryption key before saving API keys.');
+    return '';
+  };
+  const keyHint = keyProblem(tab === 'models' ? draft.endpoints : committed.endpoints);
+
+  const enqueue = <T,>(operation: () => Promise<T>) => {
+    const result = writeQueue.current.then(operation);
+    writeQueue.current = result.then(() => {}, () => {});
+    return result;
+  };
+
+  const write = async (patch: Partial<AiConfig>, automatic: boolean) => {
+    const next = { ...committedRef.current, ...patch };
+    const problem = keyProblem(next.endpoints);
+    if (problem) throw new Error(problem);
+    if (patch.endpoints && next.imageModels) next.imageModels = detachRemovedEndpoints(next.imageModels, patch.endpoints);
+    if (patch.endpoints?.some(ep => !ep.name.trim() || ep.models.some(m => !m.label.trim()))) {
+      throw new Error(label('请填写端点名称和模型展示名称。', 'Enter an endpoint name and a model display name.'));
+    }
+    const normalized = normalizeConfig(next);
+    await onSave(normalized);
+    committedRef.current = normalized;
+    setCommitted(normalized);
+    const current = draftRef.current;
+    // An in-flight save must not replace text the user has typed since it started.
+    const fields = (Object.keys(patch) as (keyof AiConfig)[]).filter(field => !automatic ||
+      (current[field] === patch[field] && JSON.stringify(current[field]) !== JSON.stringify(normalized[field])));
+    const images = patch.endpoints && detachRemovedEndpoints(current.imageModels, patch.endpoints);
+    const detach = images && images.some((image, index) => image !== current.imageModels?.[index]);
+    if (fields.length || detach) setDraft({ ...current, ...pickFields(normalized, fields), ...(detach ? { imageModels: images } : {}) });
+    setSavedMessage(label('已保存', 'Saved'));
+  };
+
+  const persist = async (patch: Partial<AiConfig>) => {
+    if (saving || keyBusy || backupPending) throw new Error(label('请等待当前操作完成后重试', 'Wait for the current operation to finish and retry'));
+    setSaving(true);
+    setError('');
+    setSavedMessage('');
+    try {
+      await enqueue(() => write(patch, false));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const save = async (patch: Partial<AiConfig>) => {
+    try { await persist(patch); return true; }
+    catch (reason) {
+      setError(reason instanceof Error ? reason.message : label('保存失败，请重试', 'Save failed. Please retry.'));
+      return false;
+    }
+  };
+
+  const handleAddSnippet = async () => {
     if (!newSnippetLabel.trim()) return;
     const added = buildQuickSnippetRecord(newSnippetLabel, newSnippetText, newSnippetSendImmediately);
-    setDraft(prev => ({
-      ...prev,
-      quickSnippets: [...(prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS), added]
-    }));
+    if (!await save({ quickSnippets: [...rawSnippets, added] })) return;
     setNewSnippetLabel('');
     setNewSnippetText('');
     setNewSnippetSendImmediately(false);
@@ -403,25 +483,19 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     setError('');
   };
 
-  const handleSaveEditSnippet = () => {
+  const handleSaveEditSnippet = async () => {
     if (editingSnippetIndex === null) return;
     if (!editSnippetLabel.trim()) {
       setError(label('正在编辑的快捷短语显示文本不能为空', 'The display text of the snippet being edited cannot be empty'));
       return;
     }
     const updated = buildQuickSnippetRecord(editSnippetLabel, editSnippetText, editSnippetSendImmediately);
-    setDraft(prev => ({
-      ...prev,
-      quickSnippets: (prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS).map((item, i) => (i === editingSnippetIndex ? updated : item))
-    }));
+    if (!await save({ quickSnippets: rawSnippets.map((item, i) => i === editingSnippetIndex ? updated : item) })) return;
     handleCancelEditSnippet();
   };
 
-  const handleDeleteSnippet = (index: number) => {
-    setDraft(prev => ({
-      ...prev,
-      quickSnippets: (prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS).filter((_, i) => i !== index)
-    }));
+  const handleDeleteSnippet = async (index: number) => {
+    if (!await save({ quickSnippets: rawSnippets.filter((_, i) => i !== index) })) return;
     if (editingSnippetIndex === index) {
       handleCancelEditSnippet();
     } else if (editingSnippetIndex !== null && editingSnippetIndex > index) {
@@ -429,52 +503,47 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (saving || keyBusy || backupPending || keyStatus !== 'ready') return;
-    if (editingSnippetIndex !== null && !editSnippetLabel.trim()) {
-      setTab('snippets');
-      setError(label('正在编辑的快捷短语显示文本不能为空', 'The display text of the snippet being edited cannot be empty'));
+  const changed = (fields: readonly (keyof AiConfig)[]) => fields.some(field =>
+    JSON.stringify(committedRef.current[field]) !== JSON.stringify(draftRef.current[field]));
+  const flush = () => enqueue(async () => {
+    const failures: string[] = [];
+    for (const [section, fields] of Object.entries(sectionFields)) {
+      if (!changed(fields)) continue;
+      try { await write(pickFields(draftRef.current, fields), true); }
+      catch (reason) {
+        const name = tabList.find(item => item.id === section)?.label ?? section;
+        failures.push(`${name}：${reason instanceof Error ? reason.message : label('保存失败', 'Save failed')}`);
+      }
+    }
+    setAutoError(failures.join('；'));
+    return failures.length === 0;
+  });
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    if (!Object.values(sectionFields).some(changed)) {
+      setAutoError('');
       return;
     }
+    if (keyBusy || backupPending || saving || confirmClose) return;
+    setSavedMessage('');
+    timer.current = setTimeout(() => { void flushRef.current(); }, 500);
+    return () => clearTimeout(timer.current);
+  }, [draft, committed, keyStatus, keyBusy, backupPending, saving, confirmClose]);
+
+  const requestClose = async () => {
+    clearTimeout(timer.current);
     setSaving(true);
-    setError('');
-    try {
-      let draftToSave = draft;
-      if (editingSnippetIndex !== null) {
-        const current = draft.quickSnippets ?? DEFAULT_QUICK_SNIPPETS;
-        if (editingSnippetIndex >= 0 && editingSnippetIndex < current.length) {
-          const updated = buildQuickSnippetRecord(editSnippetLabel, editSnippetText, editSnippetSendImmediately);
-          draftToSave = {
-            ...draft,
-            quickSnippets: current.map((item, i) => (i === editingSnippetIndex ? updated : item))
-          };
-          setDraft(draftToSave);
-          handleCancelEditSnippet();
-        }
-      }
-      const normalized = normalizeConfig(draftToSave);
-      await onSave(normalized);
-      onBack();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Invalid settings');
-    } finally {
-      setSaving(false);
-    }
+    const saved = await flush();
+    setSaving(false);
+    const editing = editingSnippetIndex === null ? undefined : snippets[editingSnippetIndex];
+    if (!saved || memoryDirty || skillsDirty || newSnippetLabel || newSnippetText || newSnippetSendImmediately ||
+      (editing && (editing.label !== editSnippetLabel || editing.text !== editSnippetText || editing.sendImmediately !== editSnippetSendImmediately))) {
+      setConfirmClose(true);
+    } else onBack();
   };
 
-  const handleSkillsChange = async (skills: AiSkillConfig[]) => {
-    if (saving || keyBusy || backupPending) {
-      throw new Error(label('请等待当前操作完成后重试', 'Wait for the current operation to finish and retry'));
-    }
-    setSaving(true);
-    try {
-      await onSave({ ...config, skills });
-      setDraft(previous => ({ ...previous, skills }));
-    } finally {
-      setSaving(false);
-    }
-  };
+  useEffect(() => { setSavedMessage(''); setError(''); setConfirmClose(false); }, [tab]);
 
 
   const inputClass =
@@ -510,7 +579,7 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
           </div>
           <button
             type="button"
-            onClick={onBack}
+            onClick={requestClose}
             disabled={keyBusy || backupPending || saving}
             className="w-8 h-8 rounded-xl bg-slate-850 hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             title={label('关闭', 'Close')}
@@ -590,25 +659,28 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
         </div>
 
         {/* 主体表单区域 */}
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+        <div className="flex-1 min-h-0 flex flex-col">
           <div
+            inert={saving || confirmClose || undefined}
             className="flex-1 overflow-y-auto custom-scrollbar p-5 sm:p-7 space-y-6"
             role="tabpanel"
             id={`ai-settings-tabpanel-${tab}`}
             aria-labelledby={`ai-settings-tab-${tab}`}
           >
-            {error && (
-              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center gap-2">
-                <AlertCircle size={16} className="text-rose-400 shrink-0" />
-                <span>{error}</span>
+            {notice}
+            {keyHint && tab !== 'memory' && tab !== 'removal' && (
+              <div role="status" className="p-3.5 rounded-xl bg-amber-500/10 text-amber-300 text-xs flex items-center gap-2">
+                <Info size={16} /> {keyHint}
+                {tab !== 'other' && <button type="button" className="font-semibold underline" onClick={() => { setReturnTab(tab); setTab('other'); }}>
+                  {label('前往密钥设置', 'Go to key settings')}
+                </button>}
               </div>
             )}
-            {notice}
 
             {/* TAB: 生图模型 */}
             {tab === 'images' && (
               <div className="animate-in fade-in-50 duration-200 slide-in-from-bottom-1 space-y-6">
-                {renderImageModels?.(draft, setDraft, english)}
+                {renderImageModels?.({ ...draft, endpoints: committed.endpoints }, next => setDraft(prev => ({ ...prev, imageModels: next.imageModels })), english)}
               </div>
             )}
             {tab === 'removal' && (
@@ -619,19 +691,24 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
 
             <div hidden={tab !== 'other'} className={`space-y-6 ${tab === 'other' ? 'animate-in fade-in-50 duration-200 slide-in-from-bottom-1' : ''}`}>
               {store.encryption && renderEncryption?.(store.encryption, {
-                onStatus: status => { setKeyStatus(status); if (status !== 'ready') setTab('other'); },
+                onStatus: setKeyStatus,
                 onBusy: setKeyBusy, onBackupPending: setBackupPending,
                 onChanged: async () => {
                   const restored = await store.loadConfig();
+                  committedRef.current = restored;
+                  setCommitted(restored);
                   setDraft(previous => ({ ...previous, endpoints: previous.endpoints.map(endpoint => ({ ...endpoint,
-                    apiKey: restored.endpoints.find(item => item.id === endpoint.id)?.apiKey || '' })) }));
+                    apiKey: endpoint.apiKey !== committed.endpoints.find(item => item.id === endpoint.id)?.apiKey
+                      ? endpoint.apiKey : restored.endpoints.find(item => item.id === endpoint.id)?.apiKey || '' })) }));
                   await onKeyChanged();
                 }
               }, english)}
+              {returnTab && <button type="button" disabled={keyBusy || backupPending} className="text-xs text-blue-400 underline"
+                onClick={() => { setTab(returnTab); setReturnTab(null); }}>{label('返回刚才的设置', 'Return to previous settings')}</button>}
             {tab === 'other' && showAutoConversationTitle && (
               <section className="p-5 rounded-2xl border border-slate-800/80 bg-slate-900/40 backdrop-blur-sm space-y-3">
                 <ToggleSwitch checked={draft.autoConversationTitle === true}
-                  onChange={checked => setDraft(prev => ({ ...prev, autoConversationTitle: checked }))}
+                  onChange={checked => { void save({ autoConversationTitle: checked }); }}
                   label={label('自动生成会话标题', 'Automatically generate conversation titles')} />
                 <p className="text-xs text-slate-400">
                   {label('首轮对话后生成标题。部分模型会额外请求并产生费用；对话内容会再次发送。', 'Generate a title after the first turn. Some models require an extra request and incur costs; conversation content is sent again.')}
@@ -1309,9 +1386,13 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
               </div>
             )}
 
-            {tab === 'skills' && renderSkills?.(draft.skills ?? [], handleSkillsChange, english, builtInSkills)}
+            {(tab === 'skills' || skillsDirty) && <fieldset hidden={tab !== 'skills'} disabled={tab !== 'skills'}>
+              <SettingsDraftContext.Provider value={setSkillsDirty}>{renderSkills?.(draft.skills ?? [], skills => persist({ skills }), english, builtInSkills)}</SettingsDraftContext.Provider>
+            </fieldset>}
 
-            {tab === 'memory' && renderMemory?.(english)}
+            {(tab === 'memory' || memoryDirty) && <fieldset hidden={tab !== 'memory'} disabled={tab !== 'memory'}>
+              <SettingsDraftContext.Provider value={setMemoryDirty}>{renderMemory?.(english)}</SettingsDraftContext.Provider>
+            </fieldset>}
 
             {/* TAB: 系统提示词 */}
             {tab === 'prompt' && (
@@ -1346,7 +1427,7 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
                     className="w-full bg-slate-950/90 border border-slate-800 rounded-xl p-4 text-xs font-mono text-slate-300 leading-relaxed outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 custom-scrollbar"
                   />
                   <div className="text-[11px] text-slate-500 flex items-center justify-between">
-                    <span>{label('保存后在下一次请求生效。', 'Changes apply to the next request after saving.')}</span>
+                    <span>{label('自动保存，下一次请求生效。', 'Autosaved. Applies to the next request.')}</span>
                     <span>{draft.systemPrompt.length} {label('字符', 'chars')}</span>
                   </div>
                 </div>
@@ -1410,9 +1491,8 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
 
                   <button
                     type="button"
-                    onClick={() => {
-                      handleCancelEditSnippet();
-                      setDraft(prev => ({ ...prev, quickSnippets: [...DEFAULT_QUICK_SNIPPETS] }));
+                    onClick={async () => {
+                      if (await save({ quickSnippets: [...DEFAULT_QUICK_SNIPPETS] })) handleCancelEditSnippet();
                     }}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-750 text-xs font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
                   >
@@ -1517,10 +1597,7 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
                                 recItem.text,
                                 recItem.sendImmediately
                               );
-                              setDraft(prev => ({
-                                ...prev,
-                                quickSnippets: [...(prev.quickSnippets ?? DEFAULT_QUICK_SNIPPETS), nextEntry]
-                              }));
+                              void save({ quickSnippets: [...rawSnippets, nextEntry] });
                             }
                           }}
                           className={`text-xs px-3 py-1.5 rounded-xl border transition-all cursor-pointer ${
@@ -1757,27 +1834,22 @@ export default function AiSettings({ config, features: featureSettings, onSave, 
             )}
           </div>
 
-          {/* 底部操作栏 */}
           <footer className="px-4 sm:px-6 py-4 border-t border-slate-800/80 bg-slate-900/60 flex flex-wrap items-center justify-end gap-3 shrink-0">
             {backupPending && <span className="mr-auto text-xs text-amber-300">{label('请先完成一次性备份步骤', 'Finish the one-time backup step first')}</span>}
-            <button
-              type="button"
-              disabled={saving || keyBusy || backupPending}
-              onClick={onBack}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 transition-colors cursor-pointer"
-            >
-              {label('取消', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={saving || keyBusy || backupPending || keyStatus !== 'ready'}
-              className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 shadow-lg shadow-blue-900/30 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <Save size={15} />
-              <span>{saving ? label('保存中...', 'Saving...') : label('保存并生效配置', 'Save and Apply')}</span>
-            </button>
+            {confirmClose ? <>
+              <span role="alert" className="mr-auto text-xs text-amber-300">{autoError || label('有修改尚未保存。已保存的内容不受影响。', 'Some changes are unsaved. Saved changes will be kept.')}</span>
+              <button type="button" autoFocus onClick={() => setConfirmClose(false)} className="text-xs text-blue-300">{label('继续编辑', 'Keep editing')}</button>
+              <button type="button" onClick={onBack} className="text-xs text-rose-300">{label('放弃修改并关闭', 'Discard changes and close')}</button>
+            </> : <>
+              {error || autoError ? <span role="alert" className="mr-auto text-xs text-rose-300 flex items-center gap-2"><AlertCircle size={16} />{error || autoError}</span>
+                : <span role="status" className="mr-auto text-xs text-slate-400">{savedMessage}</span>}
+              <button type="button" disabled={saving || keyBusy || backupPending} onClick={requestClose}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 transition-colors cursor-pointer">
+                {label('关闭', 'Close')}
+              </button>
+            </>}
           </footer>
-        </form>
+        </div>
       </div>
     </div>
     </ResolvedThemeContext.Provider>

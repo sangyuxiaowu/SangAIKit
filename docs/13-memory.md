@@ -103,7 +103,7 @@ const result = await summarizeSessionToMemory(memoryOptions, {
 
 ## 配置中心「记忆」页
 
-`MemorySettings` 提供列表、搜索、范围筛选、新建、编辑、置顶、删除、导入导出和清空（需二次确认）。通过 `AiSettings` 的 `renderMemory` 插槽挂载，仅在 `features.memory` 为 `true` 且提供该插槽时显示标签页；页面直接读写 `MemoryStore`，**不随配置中心的保存按钮提交**。
+`MemorySettings` 提供列表、搜索、范围筛选、新建、编辑、置顶、删除、导入导出和清空（需二次确认）。通过 `AiSettings` 的 `renderMemory` 插槽挂载，仅在 `features.memory` 为 `true` 且提供该插槽时显示标签页；每次操作直接读写 `MemoryStore`，不需要再次保存配置。
 
 ```tsx
 <AiSettings
