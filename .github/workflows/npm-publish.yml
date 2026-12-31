@@ -12,7 +12,10 @@ permissions:
   id-token: write
 
 jobs:
+  compatibility:
+    uses: ./.github/workflows/package-compat.yml
   publish:
+    needs: compatibility
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -38,9 +41,5 @@ jobs:
         run: bun run test
       - name: Run integration tests
         run: bun run test:integration
-      - name: Build package styles
-        run: bun run build:styles
-      - name: Check package contents
-        run: npm pack --dry-run
       - name: Publish to npm
         run: npm publish --access public

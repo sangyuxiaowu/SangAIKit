@@ -18,7 +18,6 @@ import {
   Eye,
   Layers,
   ChevronRight,
-  ExternalLink,
   HardDrive,
   Paperclip,
   ListChecks,

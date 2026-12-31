@@ -34,7 +34,7 @@ bun run dev
 
 ## 宿主接入
 
-项目当前导出 TypeScript/TSX 源码，适合 Vite 等支持编译依赖源码的 React 构建工具；需要 React 19、React DOM 19 和 OpenAI SDK 7。浮窗和配置中心自动引入已编译并限定组件作用域的样式，宿主不需要安装 Tailwind。若修改组件中使用的工具类，组件项目维护者需运行 `bun run build:styles` 并将更新后的 `generated/sang-ai-utilities.css` 一并提交；普通接入方无需执行此命令。
+npm 包导出 ESM JavaScript、相邻的 `.d.ts`、CSS 和两个浏览器 Worker，宿主无需编译组件源码或安装 Tailwind。对等依赖为 React 19、React DOM 19 和 OpenAI SDK 7。浮窗和配置中心自动引入作用域样式。维护者运行 `bun run build:lib` 构建库，`npm pack` 也会自动构建；修改工具类后请一并提交更新后的 `generated/sang-ai-utilities.css`。
 
 ## 文档导航
 
@@ -61,7 +61,7 @@ bun run dev
 "sang-ai-kit": "file:../SangAIKit"
 ```
 
-然后在宿主执行 `bun install`。
+先在组件仓库执行 `bun install` 和 `bun run build:lib`，再在宿主执行 `bun install`。修改库源码后需要重新构建。
 
 本地链接存在多份 React 时，Vite 宿主需设置 `resolve.dedupe: ['react', 'react-dom']`。本地路径要求每台开发机和 CI 有相同目录结构，不能独立克隆宿主后直接安装。链接或复制行为由安装器决定，修改组件后若未更新请重新安装依赖。
 
@@ -82,7 +82,7 @@ export default defineConfig({
 });
 ```
 
-依赖预构建可能把 Worker 相对路径重写到宿主的 `.vite/deps` 上，导致推理或颜色抠图 Worker 加载失败。排除预构建后，Vite 会从包源码解析 `inference.worker.ts` 与 `colorMatting.worker.ts`。修改配置后请删除宿主的 `node_modules/.vite` 缓存并重启开发服务器。
+依赖预构建可能把 Worker 相对路径重写到宿主的 `.vite/deps` 上，导致推理或颜色抠图 Worker 加载失败。排除预构建后，Vite 会从包内解析 `inference.worker.js` 与 `colorMatting.worker.js`。修改配置后请重启开发服务器并刷新 Vite 缓存。
 
 `AiAssistant` 接收 `AssistantController`、浮窗控制、模型视觉能力，以及 Markdown、设置、用量、模型控件等插槽；界面不要求宿主暴露 API Key，发送或鉴权失败由宿主报告。`createResponsesSender` 和连接测试在 Key 为空时不发送 `Authorization`，适用于本地服务或代理；服务是否允许无凭据请求由服务端决定。`AiSettings` 接收配置与校验操作，抠图设置默认由工具包提供，也可通过插槽覆盖；生图、SKILL、字体和密钥面板由宿主注入。`useFloatingPanel` 接收位置存储接口；`useAssistant` 和 `createResponsesSender` 提供通用会话与 Responses 适配。可直接从演示适配器开始：`demo/main.tsx` 管理配置与界面，`demo/useDemoAssistant.ts` 注册工作区、SKILL 和生图工具。
 
@@ -152,7 +152,7 @@ const runner: AssistantRunner = async (messages, events) => {
 
 思考内容与工具调用按 `responseItems` 的顺序显示。使用 `useAssistant` 和 `createResponsesSender` 的宿主无需额外调整；自定义 runner 应将思考增量传给 `events.onReasoning(text, itemId)`，并通过 `events.onHistory` 提供 Responses 原生历史。自行构造 `AssistantController` 的宿主须在每条助手消息的 `activity` 中按顺序提供 `reasoning`、`tool` 和 `text` 项，思考项格式为 `{ id, type: 'reasoning', text }`。
 
-浮窗与配置中心通过各自的 `theme="light"`、`"dark"` 或 `"system"` 切换基础主题。宿主可在祖先元素提供 `--sang-ai-accent`；部分原有状态颜色和宿主注入面板仍未统一为主题变量。
+浮窗与配置中心通过各自的 `theme="light"`、`"dark"` 或 `"system"` 切换基础主题。宿主可通过六个核心变量统一浮窗、配置中心和聊天配色，原有细节变量仍可单独覆写。示例、变量清单和 Portal 作用域见[主题与样式](docs/06-theming-and-styles.md)。
 
 ## Git 引用
 

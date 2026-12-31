@@ -1,0 +1,30 @@
+name: Package compatibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { typescript: '5.9', vite: '7', lucide: '0.564' }
+          - { typescript: '7', vite: '8', lucide: '1' }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.3'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun scripts/check-package.ts ${{ matrix.typescript }} ${{ matrix.vite }} ${{ matrix.lucide }}

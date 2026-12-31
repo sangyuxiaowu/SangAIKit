@@ -97,7 +97,7 @@ export async function removeColorBackground(image: Blob, options: MattingOptions
   adjustments?: { colorMatting?: boolean; strokes?: BrushStroke[] }): Promise<Blob> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./colorMatting.worker.ts', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./colorMatting.worker.js', import.meta.url), { type: 'module' });
     const finish = (error?: unknown, blob?: Blob) => {
       signal.removeEventListener('abort', abort);
       worker.terminate();

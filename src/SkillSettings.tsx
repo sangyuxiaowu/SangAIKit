@@ -11,17 +11,12 @@ import {
   Sparkles,
   FileText,
   AlertCircle,
-  Download,
   Upload,
   Code2,
   ChevronDown,
   ChevronRight,
-  RotateCcw,
-  CheckCircle2,
   Wand2,
   FolderDown,
-  SlidersHorizontal,
-  ExternalLink,
   ShieldCheck
 } from 'lucide-react';
 import type { AiSkillConfig } from './settingsTypes';
@@ -55,7 +50,6 @@ export default function SkillSettings({ skills = [], onChange, english, builtInS
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [copiedSkillName, setCopiedSkillName] = useState<string | null>(null);
-  const [activePresetCategory, setActivePresetCategory] = useState<string>('all');
   const [jsonImportError, setJsonImportError] = useState<string | null>(null);
   const [jsonExportSuccess, setJsonExportSuccess] = useState(false);
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
@@ -655,7 +649,7 @@ export default function SkillSettings({ skills = [], onChange, english, builtInS
             )}
           </div>
         ) : (
-          filteredSkills.map((skill, index) => {
+          filteredSkills.map(skill => {
             const actualIndex = skills.indexOf(skill);
             const isExpanded = Boolean(expandedCards[skill.name]);
             const charCount = skill.content ? skill.content.length : 0;

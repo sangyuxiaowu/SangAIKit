@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useLayoutEffect, useContext, type CSSPrope
 import { createPortal } from 'react-dom';
 import type { TokenUsage } from './assistantTypes';
 import { ResolvedThemeContext } from './useResolvedTheme';
-import { Activity, Layers, MessageSquare, Terminal, Zap, Clock, ShieldCheck, AlertTriangle, AlertOctagon } from 'lucide-react';
+import { Activity, Layers, Zap, Clock, ShieldCheck, AlertTriangle, AlertOctagon } from 'lucide-react';
 
 export interface UsageSummary {
   total?: TokenUsage;

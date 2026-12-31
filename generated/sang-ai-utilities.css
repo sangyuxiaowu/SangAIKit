@@ -1554,10 +1554,6 @@
     border-top-color: var(--color-blue-400);
   }
 
-:where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .bg-\[\#0b0f17\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).bg-\[\#0b0f17\] {
-    background-color: #0b0f17;
-  }
-
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) .bg-\[\#070a0f\], :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal).bg-\[\#070a0f\] {
     background-color: #070a0f;
   }

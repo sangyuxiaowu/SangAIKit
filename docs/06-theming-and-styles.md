@@ -21,20 +21,31 @@
 
 ## 核心 CSS 变量契约 (`--sang-ai-*`)
 
-宿主可在 `:root` 或包裹容器上定义以下 CSS 变量，实时接管助手浮窗、配置中心弹窗与 Portal 预览层的视觉表现：
+通常只需要提供六个颜色。例如，下列暖纸色方案同时作用于浮窗、设置弹窗和 `AiChat`：
 
-| 变量名称 | 作用说明 | 深色默认参考值 | 浅色默认参考值 |
-| --- | --- | --- | --- |
-| `--sang-ai-accent` | 主题核心强调色（按钮、激活态、焦点环、徽章） | `#4f6ef7` | `#3b5bdb` |
-| `--sang-ai-accent-strong` | 高亮强调色（悬浮文字、活跃图标） | 由强调色混合计算 | 由强调色混合计算 |
-| `--sang-ai-accent-soft` | 柔和辅助强调色（次级渐变、标签高光） | 由强调色混合计算 | 由强调色混合计算 |
-| `--sang-ai-bg` | 助手浮窗主背景（支持半透明毛玻璃） | `rgba(17, 20, 28, 0.95)` | `rgba(255, 255, 255, 0.96)` |
-| `--sang-ai-dialog-bg` | 配置中心模态框主背景 | `#11141c` | `#f8f9fc` |
-| `--sang-ai-surface` | 卡片与消息气泡基础表面色 | `rgba(26, 31, 43, 0.82)` | `#ffffff` |
-| `--sang-ai-surface-elevated` | 悬浮控件、次级按钮与代码块抬升表面色 | `rgba(36, 43, 59, 0.78)` | `#f2f4f9` |
-| `--sang-ai-border` | 容器与卡片主边框色 | `rgba(56, 65, 82, 0.68)` | `#dde3ee` |
-| `--sang-ai-text` | 一级标题与正文主文字色 | `#f3f5f9` | `#141923` |
-| `--sang-ai-muted` | 辅助说明与次级图标颜色 | `#949eb0` | `#5c667a` |
+```css
+:root {
+  --sang-ai-bg: #fff8e9;
+  --sang-ai-surface: #fffdf6;
+  --sang-ai-border: #d5c6ab;
+  --sang-ai-text: #352b20;
+  --sang-ai-muted: #70604d;
+  --sang-ai-accent: #855123;
+}
+```
+
+将宿主的明暗状态显式传给 `AiAssistant` 和 `AiSettings` 的 `theme`。两者默认 `dark`；`system` 跟随操作系统，不读取祖先 `.dark`。颜色变量按 DOM 继承；使用挂在 `body` 的 Portal 时，将变量放在 `:root` 或 `body`，而不只是应用内部容器。
+
+以下细节变量均可选，显式设置时优先于派生值。表中各名称都带 `--sang-ai-` 前缀：
+
+| 类别 | 变量后缀（按用途排列） |
+| --- | --- |
+| 抬升表面、悬停、顶栏、次栏、输入框、代码块 | `surface-elevated`、`surface-hover`、`header-bg`、`subbar-bg`、`input-bg`、`code-bg` |
+| 弱边框、次级文字、更弱的文字 | `border-light`、`text-secondary`、`subtle` |
+| 强调色悬停、高亮、柔和色、按钮前景、浅底、边框 | `accent-hover`、`accent-strong`、`accent-soft`、`accent-text`、`accent-bg`、`accent-border` |
+| 用户气泡底色与边框、助手气泡、设置弹窗 | `user-bg`、`user-border`、`assistant-bg`、`dialog-bg` |
+
+自定义较浅的强调色时请同时检查 `accent-text` 对比度。`AiChat` 仍接受 `--sang-ai-cai-bg`、`-surface`、`-border`、`-text`、`-muted`、`-user-bg`（均为 `--sang-ai-cai-` 前缀）；这些仅覆盖聊天组件，优先级为旧专用变量 > 对应通用变量 > 主题默认值。
 
 ---
 

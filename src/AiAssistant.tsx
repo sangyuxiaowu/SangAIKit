@@ -29,15 +29,14 @@ import {
   Settings,
   Sparkles,
   Square,
-  Trash2,
   Wrench,
   X,
   Zap
 } from 'lucide-react';
-import { useChatScroll } from 'sang-ai-kit/chat-scroll';
-import SessionList from 'sang-ai-kit/session-list';
+import { useChatScroll } from './useChatScroll';
+import SessionList from './SessionList';
 import ToolDuration from './ToolDuration';
-import ChatScrollbar from 'sang-ai-kit/chat-scrollbar';
+import ChatScrollbar from './ChatScrollbar';
 import SessionToolTree from './SessionToolTree';
 import AskQuestionsPanel from './AskQuestionsPanel';
 import type { AssistantActivityEvent as ActivityItem, AssistantViewProps, ComposerController, ImageUpload } from './assistantTypes';

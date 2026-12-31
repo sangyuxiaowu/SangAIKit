@@ -16,7 +16,7 @@ interface RemovalOptions extends RunOptions {
 export function runWorker(request: WorkerRequest, options: RunOptions): Promise<{ blob: Blob; provider: Provider }> {
   options.signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./inference.worker.ts', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./inference.worker.js', import.meta.url), { type: 'module' });
     const finish = (error?: unknown, result?: { blob: Blob; provider: Provider }) => {
       clearTimeout(timer);
       options.signal.removeEventListener('abort', abort);

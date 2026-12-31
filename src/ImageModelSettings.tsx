@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   ImagePlus,
-  Plus,
   RotateCcw,
   Trash2,
   Sparkles,
@@ -9,9 +8,7 @@ import {
   Link,
   Clock,
   ChevronDown,
-  ChevronRight,
-  CheckCircle2,
-  AlertCircle
+  ChevronRight
 } from 'lucide-react';
 import type { AiConfig, ImageModelConfig } from './settingsTypes';
 import {

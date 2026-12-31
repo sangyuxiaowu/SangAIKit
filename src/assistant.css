@@ -4,18 +4,18 @@
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal) {
   --ai-bg: var(--sang-ai-bg, rgba(17, 20, 28, 0.95));
   --ai-surface: var(--sang-ai-surface, rgba(26, 31, 43, 0.82));
-  --ai-surface-elevated: var(--sang-ai-surface-elevated, rgba(36, 43, 59, 0.78));
-  --ai-surface-hover: var(--sang-ai-surface-hover, rgba(48, 57, 77, 0.72));
-  --ai-header-bg: var(--sang-ai-header-bg, rgba(20, 24, 34, 0.82));
-  --ai-subbar-bg: var(--sang-ai-subbar-bg, rgba(23, 28, 39, 0.56));
-  --ai-input-bg: var(--sang-ai-input-bg, rgba(11, 14, 20, 0.88));
-  --ai-code-bg: var(--sang-ai-code-bg, rgba(10, 13, 19, 0.9));
+  --ai-surface-elevated: var(--sang-ai-surface-elevated, color-mix(in srgb, var(--ai-surface) 94%, var(--ai-text)));
+  --ai-surface-hover: var(--sang-ai-surface-hover, color-mix(in srgb, var(--ai-surface) 89%, var(--ai-text)));
+  --ai-header-bg: var(--sang-ai-header-bg, color-mix(in srgb, var(--ai-bg) 65%, var(--ai-surface)));
+  --ai-subbar-bg: var(--sang-ai-subbar-bg, var(--ai-surface));
+  --ai-input-bg: var(--sang-ai-input-bg, var(--ai-bg));
+  --ai-code-bg: var(--sang-ai-code-bg, var(--ai-surface-elevated));
   --ai-border: var(--sang-ai-border, rgba(56, 65, 82, 0.68));
-  --ai-border-light: var(--sang-ai-border-light, rgba(71, 82, 102, 0.42));
+  --ai-border-light: var(--sang-ai-border-light, color-mix(in srgb, var(--ai-border) 65%, var(--ai-surface)));
   --ai-text: var(--sang-ai-text, #f3f5f9);
-  --ai-text-secondary: var(--sang-ai-text-secondary, #d5dbe6);
+  --ai-text-secondary: var(--sang-ai-text-secondary, color-mix(in srgb, var(--ai-text) 78%, var(--ai-muted)));
   --ai-muted: var(--sang-ai-muted, #949eb0);
-  --ai-subtle: var(--sang-ai-subtle, #687387);
+  --ai-subtle: var(--sang-ai-subtle, color-mix(in srgb, var(--ai-muted) 85%, var(--ai-bg)));
   --ai-accent: var(--sang-ai-accent, #4f6ef7);
   --ai-accent-hover: var(--sang-ai-accent-hover, color-mix(in srgb, var(--ai-accent) 84%, #000000));
   --ai-accent-strong: var(--sang-ai-accent-strong, color-mix(in srgb, var(--ai-accent) 72%, #ffffff));
@@ -23,11 +23,11 @@
   --ai-accent-contrast: var(--sang-ai-accent-text, #ffffff);
   --ai-accent-bg: var(--sang-ai-accent-bg, color-mix(in srgb, var(--ai-accent) 15%, transparent));
   --ai-accent-border: var(--sang-ai-accent-border, color-mix(in srgb, var(--ai-accent) 35%, transparent));
-  --ai-user-bg: var(--sang-ai-user-bg, linear-gradient(135deg, color-mix(in srgb, var(--ai-accent) 22%, rgba(26, 31, 43, 0.85)), color-mix(in srgb, var(--ai-accent) 12%, rgba(17, 20, 28, 0.9))));
+  --ai-user-bg: var(--sang-ai-user-bg, color-mix(in srgb, var(--ai-accent) 12%, var(--ai-surface)));
   --ai-user-border: var(--sang-ai-user-border, color-mix(in srgb, var(--ai-accent) 38%, transparent));
-  --ai-assistant-bg: var(--sang-ai-assistant-bg, rgba(26, 31, 43, 0.62));
-  --ai-dialog-bg: var(--sang-ai-dialog-bg, #11141c);
-  --ai-scrollbar-track: color-mix(in srgb, var(--ai-surface) 90%, #090b10);
+  --ai-assistant-bg: var(--sang-ai-assistant-bg, var(--ai-surface));
+  --ai-dialog-bg: var(--sang-ai-dialog-bg, var(--ai-bg));
+  --ai-scrollbar-track: color-mix(in srgb, var(--ai-surface) 90%, var(--ai-bg));
   --ai-scrollbar-thumb: color-mix(in srgb, var(--ai-subtle) 80%, transparent);
   --ai-scrollbar-thumb-hover: var(--ai-muted);
 
@@ -48,11 +48,11 @@
 
   --color-slate-950: color-mix(in srgb, var(--ai-dialog-bg) 92%, #05070b);
   --color-slate-900: var(--ai-dialog-bg);
-  --color-slate-850: color-mix(in srgb, var(--ai-dialog-bg) 70%, #2a3346);
-  --color-slate-800: color-mix(in srgb, var(--ai-dialog-bg) 52%, #333e54);
-  --color-slate-750: color-mix(in srgb, var(--ai-dialog-bg) 40%, #3f4c66);
-  --color-slate-700: color-mix(in srgb, var(--ai-dialog-bg) 28%, #4b5975);
-  --color-slate-600: #52607a;
+  --color-slate-850: var(--ai-surface-elevated);
+  --color-slate-800: var(--ai-surface-hover);
+  --color-slate-750: var(--ai-border);
+  --color-slate-700: color-mix(in srgb, var(--ai-border) 85%, var(--ai-muted));
+  --color-slate-600: var(--ai-subtle);
   --color-slate-500: var(--ai-subtle);
   --color-slate-400: var(--ai-muted);
   --color-slate-300: var(--ai-text-secondary);
@@ -69,32 +69,13 @@
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal)[data-theme='light'] {
   --ai-bg: var(--sang-ai-bg, rgba(255, 255, 255, 0.96));
   --ai-surface: var(--sang-ai-surface, #ffffff);
-  --ai-surface-elevated: var(--sang-ai-surface-elevated, #f2f4f9);
-  --ai-surface-hover: var(--sang-ai-surface-hover, #e8ecf4);
-  --ai-header-bg: var(--sang-ai-header-bg, rgba(255, 255, 255, 0.94));
-  --ai-subbar-bg: var(--sang-ai-subbar-bg, #f6f8fc);
-  --ai-input-bg: var(--sang-ai-input-bg, #ffffff);
-  --ai-code-bg: var(--sang-ai-code-bg, #f2f4f9);
   --ai-border: var(--sang-ai-border, #dde3ee);
-  --ai-border-light: var(--sang-ai-border-light, #e9edf5);
   --ai-text: var(--sang-ai-text, #141923);
-  --ai-text-secondary: var(--sang-ai-text-secondary, #2d3648);
   --ai-muted: var(--sang-ai-muted, #5c667a);
-  --ai-subtle: var(--sang-ai-subtle, #8692a6);
   --ai-accent: var(--sang-ai-accent, #3b5bdb);
   --ai-accent-hover: var(--sang-ai-accent-hover, color-mix(in srgb, var(--ai-accent) 86%, #000000));
   --ai-accent-strong: var(--sang-ai-accent-strong, color-mix(in srgb, var(--ai-accent) 92%, #000000));
   --ai-accent-soft: var(--sang-ai-accent-soft, color-mix(in srgb, var(--ai-accent) 78%, #000000));
-  --ai-accent-contrast: var(--sang-ai-accent-text, #ffffff);
-  --ai-accent-bg: var(--sang-ai-accent-bg, color-mix(in srgb, var(--ai-accent) 10%, #ffffff));
-  --ai-accent-border: var(--sang-ai-accent-border, color-mix(in srgb, var(--ai-accent) 28%, #ffffff));
-  --ai-user-bg: var(--sang-ai-user-bg, color-mix(in srgb, var(--ai-accent) 9%, #ffffff));
-  --ai-user-border: var(--sang-ai-user-border, color-mix(in srgb, var(--ai-accent) 26%, #ffffff));
-  --ai-assistant-bg: var(--sang-ai-assistant-bg, #ffffff);
-  --ai-dialog-bg: var(--sang-ai-dialog-bg, #f8f9fc);
-  --ai-scrollbar-track: #edf1f7;
-  --ai-scrollbar-thumb: #b4bfd0;
-  --ai-scrollbar-thumb-hover: #8e9cb2;
 
   --color-slate-950: color-mix(in srgb, var(--ai-dialog-bg) 96%, #e2e8f0);
   --color-slate-900: var(--ai-surface);
@@ -168,56 +149,20 @@
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal)[data-palette='legacy'] {
   --ai-bg: var(--sang-ai-bg, rgba(15, 23, 42, 0.94));
   --ai-surface: var(--sang-ai-surface, rgba(30, 41, 59, 0.7));
-  --ai-surface-elevated: var(--sang-ai-surface-elevated, rgba(51, 65, 85, 0.6));
-  --ai-surface-hover: var(--sang-ai-surface-hover, rgba(71, 85, 105, 0.55));
-  --ai-header-bg: var(--sang-ai-header-bg, rgba(15, 23, 42, 0.6));
-  --ai-subbar-bg: var(--sang-ai-subbar-bg, rgba(15, 23, 42, 0.4));
-  --ai-input-bg: var(--sang-ai-input-bg, rgba(2, 6, 23, 0.8));
-  --ai-code-bg: var(--sang-ai-code-bg, rgba(2, 6, 23, 0.85));
   --ai-border: var(--sang-ai-border, rgba(51, 65, 85, 0.65));
-  --ai-border-light: var(--sang-ai-border-light, rgba(71, 85, 105, 0.4));
   --ai-text: var(--sang-ai-text, #f1f5f9);
-  --ai-text-secondary: var(--sang-ai-text-secondary, #cbd5e1);
   --ai-muted: var(--sang-ai-muted, #94a3b8);
-  --ai-subtle: var(--sang-ai-subtle, #64748b);
   --ai-accent: var(--sang-ai-accent, #10b981);
-  --ai-accent-hover: var(--sang-ai-accent-hover, #059669);
-  --ai-accent-strong: var(--sang-ai-accent-strong, #34d399);
-  --ai-accent-soft: var(--sang-ai-accent-soft, #60a5fa);
-  --ai-accent-bg: var(--sang-ai-accent-bg, rgba(16, 185, 129, 0.12));
-  --ai-accent-border: var(--sang-ai-accent-border, rgba(16, 185, 129, 0.3));
-  --ai-user-bg: var(--sang-ai-user-bg, linear-gradient(135deg, rgba(37, 99, 235, 0.18), rgba(29, 78, 216, 0.12)));
-  --ai-user-border: var(--sang-ai-user-border, rgba(59, 130, 246, 0.35));
-  --ai-assistant-bg: var(--sang-ai-assistant-bg, rgba(30, 41, 59, 0.4));
-  --ai-dialog-bg: var(--sang-ai-dialog-bg, #0b0f17);
 }
 
 :where([data-palette='legacy']) :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal)[data-theme='light'],
 :where(.cf-ai-panel, .sang-ai-settings, .sang-ai-portal)[data-palette='legacy'][data-theme='light'] {
   --ai-bg: var(--sang-ai-bg, #f9fbfd);
   --ai-surface: var(--sang-ai-surface, #ffffff);
-  --ai-surface-elevated: var(--sang-ai-surface-elevated, #f1f5f9);
-  --ai-surface-hover: var(--sang-ai-surface-hover, #e7edf4);
-  --ai-header-bg: var(--sang-ai-header-bg, #ffffff);
-  --ai-subbar-bg: var(--sang-ai-subbar-bg, #f4f7fb);
-  --ai-input-bg: var(--sang-ai-input-bg, #ffffff);
-  --ai-code-bg: var(--sang-ai-code-bg, #f1f5f9);
   --ai-border: var(--sang-ai-border, #dce5ed);
-  --ai-border-light: var(--sang-ai-border-light, #e6ecf1);
   --ai-text: var(--sang-ai-text, #1c2a3c);
-  --ai-text-secondary: var(--sang-ai-text-secondary, #2d3e53);
   --ai-muted: var(--sang-ai-muted, #65758b);
-  --ai-subtle: var(--sang-ai-subtle, #8895a4);
   --ai-accent: var(--sang-ai-accent, #1675d1);
-  --ai-accent-hover: var(--sang-ai-accent-hover, #1261ab);
-  --ai-accent-strong: var(--sang-ai-accent-strong, #1675d1);
-  --ai-accent-soft: var(--sang-ai-accent-soft, #2563eb);
-  --ai-accent-bg: var(--sang-ai-accent-bg, #e7f2ff);
-  --ai-accent-border: var(--sang-ai-accent-border, #c4dcf8);
-  --ai-user-bg: var(--sang-ai-user-bg, #eef5fd);
-  --ai-user-border: var(--sang-ai-user-border, #c4dcf8);
-  --ai-assistant-bg: var(--sang-ai-assistant-bg, #ffffff);
-  --ai-dialog-bg: var(--sang-ai-dialog-bg, #f9fbfd);
 }
 
 /* ==========================================================================
@@ -336,10 +281,11 @@
 
 .sang-ai-settings [role='dialog'] {
   background: var(--ai-dialog-bg);
+  border-color: var(--ai-border);
+  color: var(--ai-text);
 }
 
 .sang-ai-settings[data-theme='light'] [role='dialog'] {
-  background: var(--ai-dialog-bg);
   color: var(--ai-text-secondary);
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18);
 }
